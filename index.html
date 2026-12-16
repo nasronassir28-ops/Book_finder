@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>باحث الكتب الحرة</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap"></noscript>
+<style>
+:root{--bg:#eef2f7;--surface:#fff;--ink:#14213a;--muted:#5d6b85;--line:#d3dbe8;--lapis:#1d3a6b;--lapis-ink:#fff;--brass:#a8741a;--chip:#e3eaf5;--err:#a32b2b;
+--serif:'Amiri','Traditional Arabic',serif;--sans:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;box-sizing:border-box}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1626;--surface:#172138;--ink:#e8edf7;--muted:#9aa8c4;--line:#2a3856;--lapis:#8fb0ee;--lapis-ink:#0f1626;--brass:#e0b15a;--chip:#22304d;--err:#ff8f8f}}
+:root[data-theme="dark"]{--bg:#0f1626;--surface:#172138;--ink:#e8edf7;--muted:#9aa8c4;--line:#2a3856;--lapis:#8fb0ee;--lapis-ink:#0f1626;--brass:#e0b15a;--chip:#22304d;--err:#ff8f8f}
+*,*::before,*::after{box-sizing:inherit}
+html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans)}
+.wrap{max-width:760px;margin:0 auto;padding:28px 18px 60px}
+h1{font:700 2.4rem/1.2 var(--serif);margin:0 0 4px;color:var(--lapis)}
+.sub{color:var(--muted);margin:0 0 22px}
+form{display:grid;gap:10px}
+.row{display:flex;gap:8px}
+input[type=search],select{font:inherit;color:var(--ink);background:var(--surface);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;min-height:48px}
+input[type=search]{flex:1;min-width:0}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+button.go{font:700 1rem var(--sans);background:var(--lapis);color:var(--lapis-ink);border:0;border-radius:10px;padding:0 22px;min-height:48px;cursor:pointer}
+.src{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:.92rem}
+.src label{display:flex;gap:6px;align-items:center;cursor:pointer}
+#status{margin:22px 0 4px;color:var(--muted)}
+#status.err{color:var(--err)}
+h2{font:700 1.45rem var(--serif);margin:30px 0 4px;padding-bottom:6px;border-bottom:2px solid var(--brass)}
+h2 small{font:400 .85rem var(--sans);color:var(--muted);margin-inline-start:8px}
+.book{display:flex;gap:14px;padding:16px 0;border-bottom:1px solid var(--line)}
+.cover{flex:0 0 64px;height:92px;border-radius:4px 8px 8px 4px;background:var(--chip) center/cover;border:1px solid var(--line);display:grid;place-items:center;font:700 1.6rem var(--serif);color:var(--brass)}
+.info{flex:1;min-width:0}
+.t{font:700 1.2rem/1.35 var(--serif);margin:0;overflow-wrap:anywhere}
+.a{color:var(--muted);font-size:.92rem;margin:2px 0 10px}
+.dl{display:flex;flex-wrap:wrap;gap:8px}
+.dl a,.dl button{font:600 .88rem var(--sans);text-decoration:none;color:var(--lapis);background:var(--chip);border:1.5px solid transparent;border-radius:8px;padding:7px 14px;cursor:pointer;min-height:38px;display:inline-flex;align-items:center}
+.dl a:hover,.dl button:hover{border-color:var(--lapis)}
+.dl a.main{background:var(--lapis);color:var(--lapis-ink)}
+.files{margin-top:8px;display:flex;flex-direction:column;gap:6px;font-size:.9rem}
+.files a{color:var(--lapis);overflow-wrap:anywhere}
+.none{color:var(--muted);font-size:.9rem}
+footer{margin-top:36px;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:14px}
+@media (prefers-reduced-motion:no-preference){.book{animation:in .25s ease-out}@keyframes in{from{opacity:0}to{opacity:1}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>باحث الكتب الحرة</h1>
+<p class="sub">ابحث عن كتاب واحصل على روابط تحميل مباشرة من مصادر قانونية مجانية.</p>
+
+<form id="f">
+  <div class="row">
+    <input type="search" id="q" placeholder="اسم الكتاب أو المؤلف" aria-label="اسم الكتاب أو المؤلف" required>
+    <button class="go" type="submit">بحث</button>
+  </div>
+  <div class="row">
+    <select id="lang" aria-label="اللغة">
+      <option value="ar">العربية</option>
+      <option value="en">الإنجليزية</option>
+      <option value="fr">الفرنسية</option>
+      <option value="all">كل اللغات</option>
+    </select>
+  </div>
+  <div class="src">
+    <label><input type="checkbox" value="archive" checked> أرشيف الإنترنت</label>
+    <label><input type="checkbox" value="gutenberg" checked> مشروع غوتنبرغ</label>
+    <label><input type="checkbox" value="google" checked> كتب جوجل المجانية</label>
+  </div>
+</form>
+
+<div id="status" role="status" aria-live="polite"></div>
+<div id="out"></div>
+
+<footer>تعرض النتائج كتباً في الملكية العامة أو المتاحة للتحميل الحر فقط. تأكد من شروط الاستخدام في صفحة كل كتاب.</footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LANG = {ar:{g:'ar',a:'ara',b:'ar'}, en:{g:'en',a:'eng',b:'en'}, fr:{g:'fr',a:'fre',b:'fr'}, all:{}};
+const status = (t, err) => { const s = $('#status'); s.textContent = t; s.className = err ? 'err' : ''; };
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+/* ---- Sources: each returns [{title, author, cover, links:[{label,url,main}], lazy}] ---- */
+
+async function fromGutenberg(q, L) {
+  let u = 'https://gutendex.com/books/?search=' + encodeURIComponent(q);
+  if (L.g) u += '&languages=' + L.g;
+  const d = await getJSON(u);
+  return d.results.slice(0, 20).map(b => {
+    const f = b.formats || {};
+    const pick = pre => Object.keys(f).find(k => k.startsWith(pre));
+    const links = [];
+    if (f['application/epub+zip']) links.push({label: 'EPUB', url: f['application/epub+zip'], main: 1});
+    if (f['application/pdf']) links.push({label: 'PDF', url: f['application/pdf']});
+    const txt = pick('text/plain'); if (txt) links.push({label: 'TXT', url: f[txt]});
+    const html = pick('text/html'); if (html) links.push({label: 'HTML', url: f[html]});
+    return {title: b.title, author: (b.authors[0] || {}).name || '', cover: f['image/jpeg'], links};
+  }).filter(b => b.links.length);
+}
+
+async function fromArchive(q, L) {
+  const t = q.replace(/["()]/g, ' ').trim();
+  let query = `(title:("${t}") OR creator:("${t}")) AND mediatype:texts AND -access-restricted-item:true`;
+  if (L.a) query += ' AND language:' + L.a;
+  const p = new URLSearchParams({q: query, rows: 20, page: 1, output: 'json'});
+  ['identifier', 'title', 'creator'].forEach(x => p.append('fl[]', x));
+  p.append('sort[]', 'downloads desc');
+  const d = await getJSON('https://archive.org/advancedsearch.php?' + p);
+  return d.response.docs.map(b => ({
+    title: b.title, author: [].concat(b.creator || [])[0] || '',
+    cover: 'https://archive.org/services/img/' + b.identifier,
+    links: [],
+    lazy: b.identifier
+  }));
+}
+
+async function archiveFiles(id) {
+  const d = await getJSON('https://archive.org/metadata/' + encodeURIComponent(id));
+  const rank = n => /\.pdf$/i.test(n) ? 0 : /\.epub$/i.test(n) ? 1 : /\.mobi$/i.test(n) ? 2 : /\.djvu$/i.test(n) ? 3 : 9;
+  return (d.files || []).filter(f => rank(f.name) < 9 && !/_text\.pdf$/i.test(f.name))
+    .sort((x, y) => rank(x.name) - rank(y.name))
+    .slice(0, 4)
+    .map(f => ({label: f.name.split('.').pop().toUpperCase(),
+      size: f.size ? (f.size / 1048576).toFixed(1) + ' م.ب' : '',
+      url: 'https://archive.org/download/' + encodeURIComponent(id) + '/' + f.name.split('/').map(encodeURIComponent).join('/')}));
+}
+
+async function fromGoogle(q, L) {
+  let u = 'https://www.googleapis.com/books/v1/volumes?filter=free-ebooks&maxResults=20&q=' + encodeURIComponent(q);
+  if (L.b) u += '&langRestrict=' + L.b;
+  const d = await getJSON(u);
+  return (d.items || []).map(b => {
+    const v = b.volumeInfo || {}, a = b.accessInfo || {}, links = [];
+    if (a.epub && a.epub.downloadLink) links.push({label: 'EPUB', url: a.epub.downloadLink, main: 1});
+    if (a.pdf && a.pdf.downloadLink) links.push({label: 'PDF', url: a.pdf.downloadLink});
+    const img = v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail);
+    return {title: v.title, author: (v.authors || [])[0] || '', cover: img && img.replace('http://', 'https://'), links};
+  }).filter(b => b.links.length);
+}
+
+const SOURCES = {
+  archive: {name: 'أرشيف الإنترنت', fn: fromArchive},
+  gutenberg: {name: 'مشروع غوتنبرغ', fn: fromGutenberg},
+  google: {name: 'كتب جوجل المجانية', fn: fromGoogle}
+};
+
+/* ---- Rendering ---- */
+
+function bookEl(b) {
+  const el = document.createElement('div');
+  el.className = 'book';
+  const cv = b.cover ? `style="background-image:url('${esc(b.cover)}')"` : '';
+  const links = b.links.map(l =>
+    `<a class="${l.main ? 'main' : ''}" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join('');
+  el.innerHTML = `<div class="cover" ${cv} aria-hidden="true">${b.cover ? '' : esc((b.title || '؟').trim().charAt(0))}</div>
+    <div class="info"><h3 class="t">${esc(b.title)}</h3><p class="a">${esc(b.author)}</p>
+    <div class="dl">${links}</div></div>`;
+  if (b.lazy) {
+    const box = el.querySelector('.dl');
+    const load = async () => {
+      box.innerHTML = '<span class="none">جارٍ جلب روابط التحميل المباشرة...</span>';
+      try {
+        const fs = await archiveFiles(b.lazy);
+        box.innerHTML = fs.length
+          ? fs.map((f, i) => `<a class="${i ? '' : 'main'}" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" download>تحميل ${esc(f.label)} ${esc(f.size)}</a>`).join('')
+          : `<span class="none">لا يوجد ملف مباشر لهذا الكتاب.</span> <a href="https://archive.org/details/${encodeURIComponent(b.lazy)}" target="_blank" rel="noopener noreferrer">صفحة الكتاب</a>`;
+      } catch (e) {
+        box.innerHTML = '<button type="button">تعذر الجلب. أعد المحاولة</button>';
+        box.querySelector('button').onclick = load;
+      }
+    };
+    load();
+  }
+  return el;
+}
+
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#q').value.trim();
+  if (!q) return;
+  const L = LANG[$('#lang').value];
+  const picked = [...document.querySelectorAll('.src input:checked')].map(i => i.value);
+  if (!picked.length) { status('اختر مصدراً واحداً على الأقل.', true); return; }
+  $('#out').innerHTML = '';
+  status('جارٍ البحث...');
+  const res = await Promise.allSettled(picked.map(k => SOURCES[k].fn(q, L)));
+  let total = 0, failed = [];
+  res.forEach((r, i) => {
+    const s = SOURCES[picked[i]];
+    if (r.status === 'rejected') { failed.push(s.name); return; }
+    if (!r.value.length) return;
+    total += r.value.length;
+    const sec = document.createElement('section');
+    sec.innerHTML = `<h2>${esc(s.name)}<small>${r.value.length} نتيجة</small></h2>`;
+    r.value.forEach(b => sec.appendChild(bookEl(b)));
+    $('#out').appendChild(sec);
+  });
+  if (!total && failed.length === picked.length) status('تعذر الاتصال بالمصادر. تحقق من الإنترنت وافتح الملف في متصفح عادي.', true);
+  else if (!total) status('لا توجد نتائج. جرّب كلمات أقصر أو لغة أخرى.');
+  else status(total + ' نتيجة' + (failed.length ? ' (تعذر الاتصال بـ ' + failed.join('، ') + ')' : ''));
+});
+</script>
+</body>
+</html>
