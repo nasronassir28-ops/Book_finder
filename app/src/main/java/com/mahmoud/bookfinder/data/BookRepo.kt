@@ -257,6 +257,7 @@ object BookRepo {
     suspend fun search(s: Source, q: String, l: Lang): List<Book> {
         val key = "${s.name}|${l.name}|${norm(q)}"
         cache[key]?.let { return it }
+        withContext(Dispatchers.IO) { Store.getBooks(key) }?.let { if (it.isNotEmpty()) { cache[key] = it; return it } }
         val raw = when (s) {
             Source.ARCHIVE -> archive(q, l)
             Source.GUTENBERG -> gutenberg(q, l)
@@ -266,7 +267,10 @@ object BookRepo {
             Source.OAPEN -> oapen(q)
         }
         val r = relevant(q, raw)
-        if (r.isNotEmpty()) cache[key] = r
+        if (r.isNotEmpty()) {
+            cache[key] = r
+            withContext(Dispatchers.IO) { Store.putBooks(key, r) }
+        }
         return r
     }
 
@@ -394,6 +398,13 @@ object BookRepo {
 
     /** روابط الملفات المباشرة لكتاب في الأرشيف: PDF ثم EPUB ثم MOBI ثم DJVU (4 كحد أقصى) */
     suspend fun archiveFiles(id: String): List<DownloadLink> {
+        withContext(Dispatchers.IO) { Store.getFiles(id) }?.let { if (it.isNotEmpty()) return it }
+        val r = archiveFilesNet(id)
+        if (r.isNotEmpty()) withContext(Dispatchers.IO) { Store.putFiles(id, r) }
+        return r
+    }
+
+    private suspend fun archiveFilesNet(id: String): List<DownloadLink> {
         val d = JSONObject(getJson("https://archive.org/metadata/${encPath(id)}"))
         val files = d.optJSONArray("files") ?: return emptyList()
 

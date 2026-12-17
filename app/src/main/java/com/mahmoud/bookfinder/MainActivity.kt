@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.mahmoud.bookfinder.data.WebFetcher.init(this)
+        com.mahmoud.bookfinder.data.Store.init(this)
 
         // أندرويد 9 وما دون يحتاج إذن الكتابة للتحميل إلى مجلد التنزيلات
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
