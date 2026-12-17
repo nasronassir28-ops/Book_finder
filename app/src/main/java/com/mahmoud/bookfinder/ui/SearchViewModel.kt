@@ -79,7 +79,7 @@ class SearchViewModel : ViewModel() {
             var total = 0
             results.forEachIndexed { i, r ->
                 val s = picked[i]
-                val books = r.getOrNull()
+                val books = r.getOrNull()?.let { BookRepo.relevant(q, it) }
                 if (books == null) {
                     failed += s.label + " (" + (r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()) + ")"
                     if (firstErr.isEmpty()) firstErr = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()

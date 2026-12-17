@@ -186,6 +186,24 @@ object BookRepo {
         return found.values.take(20)
     }
 
+    private fun norm(x: String): String = x.lowercase(Locale.ROOT)
+        .replace(Regex("[\\u064B-\\u065F\\u0640]"), "")
+        .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه')
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** يُبقي الكتب التي يحوي عنوانها/مؤلفها كل كلمات الطلب (غير العامة)؛ وإن لم يوجد شيء فمعظم الكلمات */
+    fun relevant(q: String, books: List<Book>): List<Book> {
+        val toks = norm(q).split(" ").filter { it.isNotEmpty() }
+        val core = toks.filter { it !in stopWords.map(::norm) }.ifEmpty { toks }
+            .map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
+        if (core.isEmpty()) return books
+        fun hits(b: Book): Int { val h = norm(b.title + " " + b.author); return core.count { h.contains(it) } }
+        val full = books.filter { hits(it) == core.size }
+        if (full.isNotEmpty()) return full
+        val need = (core.size + 1) / 2 + if (core.size > 2) 0 else 0
+        return books.filter { hits(it) >= maxOf(need, 1) && hits(it) > 0 }.sortedByDescending { hits(it) }
+    }
+
     private val stopWords = setOf("كتاب", "الكتاب", "رواية", "تحميل", "كتب", "pdf", "book", "books", "download", "livre", "télécharger")
 
     /** يجمع نتائج عدة صيغ بحث (من الأدق إلى الأوسع) بلا تكرار، ثم Open Library إن كانت النتائج قليلة */
