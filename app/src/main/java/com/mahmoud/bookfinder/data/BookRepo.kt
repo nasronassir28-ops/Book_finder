@@ -225,14 +225,15 @@ object BookRepo {
         val arr = JSONArray(getJson("https://library.oapen.org/rest/search?query=${enc(q)}&expand=metadata,bitstreams&limit=15"))
         val out = ArrayList<Book>()
         for (i in 0 until arr.length()) {
-            val it = arr.getJSONObject(i)
-            val title = it.optString("name").ifEmpty { continue }
+            val item = arr.getJSONObject(i)
+            val title = item.optString("name")
+            if (title.isEmpty()) continue
             var author = ""
-            it.optJSONArray("metadata")?.let { m ->
+            item.optJSONArray("metadata")?.let { m ->
                 for (j in 0 until m.length()) { val o = m.getJSONObject(j); if (o.optString("key") == "dc.contributor.author") { author = o.optString("value"); break } }
             }
             val links = ArrayList<DownloadLink>()
-            it.optJSONArray("bitstreams")?.let { bs ->
+            item.optJSONArray("bitstreams")?.let { bs ->
                 for (j in 0 until bs.length()) {
                     val o = bs.getJSONObject(j)
                     if (o.optString("mimeType").contains("pdf") && links.isEmpty()) {
@@ -242,7 +243,7 @@ object BookRepo {
                 }
             }
             if (links.isEmpty()) {
-                val h = it.optString("handle")
+                val h = item.optString("handle")
                 if (h.isNotEmpty()) links += DownloadLink("فتح صفحة الكتاب", "https://library.oapen.org/handle/$h", main = true, page = true)
             }
             if (links.isNotEmpty()) out += Book("oapen:$title", title, author, null, links)
