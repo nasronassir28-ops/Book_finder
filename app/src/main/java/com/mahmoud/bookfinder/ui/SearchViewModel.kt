@@ -92,7 +92,7 @@ class SearchViewModel : ViewModel() {
             status = when {
                 total == 0 && failed.size == picked.size ->
                     Status("تعذر الاتصال بالمصادر ($firstErr). تحقق من الإنترنت ثم أعد المحاولة.", true)
-                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو اسم المؤلف." + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")}: $firstErr)" else "")
+                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو اسم المؤلف. [تشخيص أرشيف: ${BookRepo.trace}]" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")}: $firstErr)" else "")
                 else -> Status("$total نتيجة" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
             }
         }

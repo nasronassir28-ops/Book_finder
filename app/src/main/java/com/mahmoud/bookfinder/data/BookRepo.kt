@@ -95,6 +95,9 @@ object BookRepo {
     }
 
     // ---------- أرشيف الإنترنت ----------
+    /** سجل مختصر لمحاولات البحث الأخيرة في الأرشيف (للتشخيص) */
+    @Volatile var trace: String = ""
+
     private fun archiveUrl(query: String): String =
         "https://archive.org/advancedsearch.php?q=${enc(query)}&rows=20&page=1&output=json" +
             "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&sort%5B%5D=${enc("downloads desc")}"
@@ -138,17 +141,23 @@ object BookRepo {
         attempts.add { if (lang != Lang.ALL) openLibrary(t, Lang.ALL) else emptyList() }
         var ok = false
         var lastErr: Exception? = null
+        val log = StringBuilder()
+        var n = 0
         for (a in attempts) {
+            n++
             try {
                 val r = a()
                 ok = true
-                if (r.isNotEmpty()) return r
+                log.append("[$n:${r.size}]")
+                if (r.isNotEmpty()) { trace = log.toString(); return r }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastErr = e
+                log.append("[$n:${e.message ?: e.javaClass.simpleName}]")
             }
         }
+        trace = log.toString()
         if (!ok && lastErr != null) throw lastErr
         return emptyList()
     }
