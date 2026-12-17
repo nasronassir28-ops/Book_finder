@@ -80,7 +80,7 @@ class SearchViewModel : ViewModel() {
                 val s = picked[i]
                 val books = r.getOrNull()
                 if (books == null) {
-                    failed += s.label
+                    failed += s.label + " (" + (r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()) + ")"
                     if (firstErr.isEmpty()) firstErr = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
                 } else if (books.isNotEmpty()) {
                     total += books.size
@@ -92,8 +92,8 @@ class SearchViewModel : ViewModel() {
             status = when {
                 total == 0 && failed.size == picked.size ->
                     Status("تعذر الاتصال بالمصادر ($firstErr). تحقق من الإنترنت ثم أعد المحاولة.", true)
-                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو اسم المؤلف. [تشخيص أرشيف: ${BookRepo.trace}]" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")}: $firstErr)" else "")
-                else -> Status("$total نتيجة" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
+                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو اسم المؤلف. [تشخيص أرشيف: ${BookRepo.trace}]" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
+                else -> Status("$total نتيجة" + if (failed.isNotEmpty()) " — تعذر الاتصال بـ ${failed.joinToString("، ")}" else "")
             }
         }
     }

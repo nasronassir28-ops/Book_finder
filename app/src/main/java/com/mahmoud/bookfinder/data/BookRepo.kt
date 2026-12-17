@@ -121,35 +121,45 @@ object BookRepo {
         return out
     }
 
-    /** يجرّب عدة صيغ بحث من الأدق إلى الأوسع، ثم مكتبة Open Library، حتى يجد أي كتاب متاح */
+    private val stopWords = setOf("كتاب", "الكتاب", "رواية", "تحميل", "كتب", "pdf", "book", "books", "download", "livre", "télécharger")
+
+    /** يجمع نتائج عدة صيغ بحث (من الأدق إلى الأوسع) بلا تكرار، ثم Open Library إن كانت النتائج قليلة */
     suspend fun archive(q: String, lang: Lang): List<Book> {
         val t = q.replace(Regex("[\"()\\[\\]:/\\\\]"), " ").replace(Regex("\\s+"), " ").trim()
         if (t.isEmpty()) return emptyList()
+        val toks = t.split(" ").filter { it.isNotEmpty() }
+        val coreToks = toks.filter { it.lowercase(Locale.ROOT) !in stopWords }.ifEmpty { toks }
+        val core = coreToks.joinToString(" ")
         val base = "mediatype:texts AND -access-restricted-item:true"
         val langQ = if (lang.archive != null) " AND (language:${lang.archive} OR language:${lang.archiveName} OR language:${lang.gutenberg})" else ""
-        val strict = "(title:(\"$t\") OR creator:(\"$t\"))"
-        val words = "(title:($t) OR creator:($t) OR subject:($t) OR description:($t))"
-        val attempts = ArrayList<suspend () -> List<Book>>()
-        attempts.add { parseArchive(getJson(archiveUrl("$strict AND $base$langQ"))) }
-        attempts.add { parseArchive(getJson(archiveUrl("$words AND $base$langQ"))) }
+        fun strict(x: String) = "(title:(\"$x\") OR creator:(\"$x\"))"
+        fun allWords(ws: List<String>) = ws.joinToString(" AND ").let { "(title:($it) OR creator:($it) OR subject:($it))" }
+        fun anyWords(x: String) = "(title:($x) OR creator:($x) OR subject:($x) OR description:($x))"
+
+        val queries = ArrayList<String>()
+        queries += "${strict(core)} AND $base$langQ"
+        if (core != t) queries += "${strict(t)} AND $base$langQ"
+        queries += "${allWords(coreToks)} AND $base$langQ"
         if (langQ.isNotEmpty()) {
-            attempts.add { parseArchive(getJson(archiveUrl("$strict AND $base"))) }
-            attempts.add { parseArchive(getJson(archiveUrl("$words AND $base"))) }
+            queries += "${strict(core)} AND $base"
+            queries += "${allWords(coreToks)} AND $base"
         }
-        attempts.add { parseArchive(getJson(archiveUrl("($t) AND $base"))) }
-        attempts.add { openLibrary(t, lang) }
-        attempts.add { if (lang != Lang.ALL) openLibrary(t, Lang.ALL) else emptyList() }
+        queries += "${anyWords(core)} AND $base$langQ"
+        if (langQ.isNotEmpty()) queries += "${anyWords(core)} AND $base"
+
+        val found = LinkedHashMap<String, Book>()
         var ok = false
         var lastErr: Exception? = null
         val log = StringBuilder()
         var n = 0
-        for (a in attempts) {
+        for (qq in queries) {
+            if (found.size >= 12) break
             n++
             try {
-                val r = a()
+                val r = parseArchive(getJson(archiveUrl(qq)))
                 ok = true
                 log.append("[$n:${r.size}]")
-                if (r.isNotEmpty()) { trace = log.toString(); return r }
+                r.forEach { found.putIfAbsent(it.key, it) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,9 +167,25 @@ object BookRepo {
                 log.append("[$n:${e.message ?: e.javaClass.simpleName}]")
             }
         }
+        if (found.size < 5) {
+            for (l in listOf(lang, Lang.ALL).distinct()) {
+                try {
+                    val r = openLibrary(core, l)
+                    ok = true
+                    log.append("[ol:${r.size}]")
+                    r.forEach { found.putIfAbsent(it.key, it) }
+                    if (found.size >= 5) break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastErr = e
+                    log.append("[ol:${e.message ?: e.javaClass.simpleName}]")
+                }
+            }
+        }
         trace = log.toString()
-        if (!ok && lastErr != null) throw lastErr
-        return emptyList()
+        if (found.isEmpty() && !ok && lastErr != null) throw lastErr
+        return found.values.take(20)
     }
 
     /** Open Library: كتب لها نسخة نصية كاملة في أرشيف الإنترنت (معرّف ia) */
