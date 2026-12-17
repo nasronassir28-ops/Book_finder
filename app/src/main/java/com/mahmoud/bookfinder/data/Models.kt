@@ -7,10 +7,10 @@ enum class Source(val label: String) {
 }
 
 /** رموز اللغة لكل مصدر (نفس جدول LANG في نسخة الويب) */
-enum class Lang(val label: String, val gutenberg: String?, val archive: String?, val google: String?) {
-    AR("العربية", "ar", "ara", "ar"),
-    EN("الإنجليزية", "en", "eng", "en"),
-    FR("الفرنسية", "fr", "fre", "fr"),
+enum class Lang(val label: String, val gutenberg: String?, val archive: String?, val google: String?, val archiveName: String? = null) {
+    AR("العربية", "ar", "ara", "ar", "Arabic"),
+    EN("الإنجليزية", "en", "eng", "en", "English"),
+    FR("الفرنسية", "fr", "fre", "fr", "French"),
     ALL("كل اللغات", null, null, null),
 }
 

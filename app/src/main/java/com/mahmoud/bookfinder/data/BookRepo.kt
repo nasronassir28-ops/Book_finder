@@ -18,18 +18,27 @@ object BookRepo {
     private fun encPath(s: String): String = enc(s).replace("+", "%20")
 
     private suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 15_000
-            c.readTimeout = 25_000
-            c.setRequestProperty("User-Agent", "BookFinder/2.0 (Android)")
-            c.setRequestProperty("Accept", "application/json")
-            val code = c.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
-            c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            c.disconnect()
+        var last: IOException? = null
+        for (attempt in 1..2) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 15_000
+                c.readTimeout = 40_000
+                c.instanceFollowRedirects = true
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) BookFinder/2.1")
+                c.setRequestProperty("Accept", "application/json")
+                val code = c.responseCode
+                if (code in 200..299) return@withContext c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                last = IOException("HTTP $code")
+                if (code < 500 && code != 429) throw last
+            } catch (e: IOException) {
+                last = e
+            } finally {
+                c.disconnect()
+            }
+            kotlinx.coroutines.delay(800)
         }
+        throw last ?: IOException("فشل الاتصال")
     }
 
     /** قد تأتي القيمة نصاً أو مصفوفة نصوص؛ نأخذ أول نص غير فارغ */
@@ -41,6 +50,11 @@ object BookRepo {
 
     // ---------- مشروع غوتنبرغ (gutendex) ----------
     suspend fun gutenberg(q: String, lang: Lang): List<Book> {
+        val r = gutenbergOnce(q, lang)
+        return if (r.isEmpty() && lang != Lang.ALL) gutenbergOnce(q, Lang.ALL) else r
+    }
+
+    private suspend fun gutenbergOnce(q: String, lang: Lang): List<Book> {
         var u = "https://gutendex.com/books/?search=${enc(q)}"
         lang.gutenberg?.let { u += "&languages=$it" }
         val results = JSONObject(getJson(u)).optJSONArray("results") ?: return emptyList()
@@ -81,13 +95,12 @@ object BookRepo {
     }
 
     // ---------- أرشيف الإنترنت ----------
-    suspend fun archive(q: String, lang: Lang): List<Book> {
-        val t = q.replace(Regex("[\"()]"), " ").trim()
-        var query = "(title:(\"$t\") OR creator:(\"$t\")) AND mediatype:texts AND -access-restricted-item:true"
-        lang.archive?.let { query += " AND language:$it" }
-        val u = "https://archive.org/advancedsearch.php?q=${enc(query)}&rows=20&page=1&output=json" +
+    private fun archiveUrl(query: String): String =
+        "https://archive.org/advancedsearch.php?q=${enc(query)}&rows=20&page=1&output=json" +
             "&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&sort%5B%5D=${enc("downloads desc")}"
-        val docs = JSONObject(getJson(u)).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
+
+    private fun parseArchive(json: String): List<Book> {
+        val docs = JSONObject(json).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
         val out = ArrayList<Book>()
         for (i in 0 until docs.length()) {
             val b = docs.getJSONObject(i)
@@ -100,6 +113,65 @@ object BookRepo {
                 cover = "https://archive.org/services/img/${encPath(id)}",
                 links = emptyList(),
                 archiveId = id,
+            )
+        }
+        return out
+    }
+
+    /** يجرّب عدة صيغ بحث من الأدق إلى الأوسع، ثم مكتبة Open Library، حتى يجد أي كتاب متاح */
+    suspend fun archive(q: String, lang: Lang): List<Book> {
+        val t = q.replace(Regex("[\"()\\[\\]:/\\\\]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (t.isEmpty()) return emptyList()
+        val base = "mediatype:texts AND -access-restricted-item:true"
+        val langQ = if (lang.archive != null) " AND (language:${lang.archive} OR language:${lang.archiveName} OR language:${lang.gutenberg})" else ""
+        val strict = "(title:(\"$t\") OR creator:(\"$t\"))"
+        val words = "(title:($t) OR creator:($t) OR subject:($t) OR description:($t))"
+        val attempts = ArrayList<suspend () -> List<Book>>()
+        attempts.add { parseArchive(getJson(archiveUrl("$strict AND $base$langQ"))) }
+        attempts.add { parseArchive(getJson(archiveUrl("$words AND $base$langQ"))) }
+        if (langQ.isNotEmpty()) {
+            attempts.add { parseArchive(getJson(archiveUrl("$strict AND $base"))) }
+            attempts.add { parseArchive(getJson(archiveUrl("$words AND $base"))) }
+        }
+        attempts.add { parseArchive(getJson(archiveUrl("($t) AND $base"))) }
+        attempts.add { openLibrary(t, lang) }
+        attempts.add { if (lang != Lang.ALL) openLibrary(t, Lang.ALL) else emptyList() }
+        var ok = false
+        var lastErr: Exception? = null
+        for (a in attempts) {
+            try {
+                val r = a()
+                ok = true
+                if (r.isNotEmpty()) return r
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastErr = e
+            }
+        }
+        if (!ok && lastErr != null) throw lastErr
+        return emptyList()
+    }
+
+    /** Open Library: كتب لها نسخة نصية كاملة في أرشيف الإنترنت (معرّف ia) */
+    suspend fun openLibrary(q: String, lang: Lang): List<Book> {
+        var u = "https://openlibrary.org/search.json?q=${enc(q)}&has_fulltext=true&limit=20&fields=key,title,author_name,ia,cover_i"
+        lang.archive?.let { u += "&language=$it" }
+        val docs = JSONObject(getJson(u)).optJSONArray("docs") ?: return emptyList()
+        val out = ArrayList<Book>()
+        val seen = HashSet<String>()
+        for (i in 0 until docs.length()) {
+            val d = docs.getJSONObject(i)
+            val ia = firstString(d.opt("ia"))
+            if (ia.isEmpty() || !seen.add(ia)) continue
+            val cid = d.optLong("cover_i", 0L)
+            out += Book(
+                key = "archive:$ia",
+                title = d.optString("title").ifEmpty { ia },
+                author = firstString(d.opt("author_name")),
+                cover = if (cid > 0) "https://covers.openlibrary.org/b/id/$cid-M.jpg" else "https://archive.org/services/img/${encPath(ia)}",
+                links = emptyList(),
+                archiveId = ia,
             )
         }
         return out
@@ -138,6 +210,11 @@ object BookRepo {
 
     // ---------- كتب جوجل المجانية ----------
     suspend fun google(q: String, lang: Lang): List<Book> {
+        val r = googleOnce(q, lang)
+        return if (r.isEmpty() && lang != Lang.ALL) googleOnce(q, Lang.ALL) else r
+    }
+
+    private suspend fun googleOnce(q: String, lang: Lang): List<Book> {
         var u = "https://www.googleapis.com/books/v1/volumes?filter=free-ebooks&maxResults=20&q=${enc(q)}"
         lang.google?.let { u += "&langRestrict=$it" }
         val items = JSONObject(getJson(u)).optJSONArray("items") ?: return emptyList()

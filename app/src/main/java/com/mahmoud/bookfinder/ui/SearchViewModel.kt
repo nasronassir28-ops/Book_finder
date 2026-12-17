@@ -74,12 +74,14 @@ class SearchViewModel : ViewModel() {
 
             val ok = ArrayList<Section>()
             val failed = ArrayList<String>()
+            var firstErr = ""
             var total = 0
             results.forEachIndexed { i, r ->
                 val s = picked[i]
                 val books = r.getOrNull()
                 if (books == null) {
                     failed += s.label
+                    if (firstErr.isEmpty()) firstErr = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
                 } else if (books.isNotEmpty()) {
                     total += books.size
                     ok += Section(s, books)
@@ -89,8 +91,8 @@ class SearchViewModel : ViewModel() {
             loading = false
             status = when {
                 total == 0 && failed.size == picked.size ->
-                    Status("تعذر الاتصال بالمصادر. تحقق من الإنترنت ثم أعد المحاولة.", true)
-                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو لغة أخرى.")
+                    Status("تعذر الاتصال بالمصادر ($firstErr). تحقق من الإنترنت ثم أعد المحاولة.", true)
+                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو اسم المؤلف." + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")}: $firstErr)" else "")
                 else -> Status("$total نتيجة" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
             }
         }
