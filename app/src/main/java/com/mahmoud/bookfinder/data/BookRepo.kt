@@ -124,10 +124,21 @@ object BookRepo {
         return out
     }
 
+    /** مكتبات عربية ومدرسية */
     private val arabicSites = listOf(
-        "noor-book.com", "hindawi.org", "foulabook.com", "ketabonline.com", "kotobati.com",
-        "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "books-library.net",
-        "scribd.com", "dzexams.com", "ency-education.com", "ketabpedia.com", "wikisource.org",
+        "noor-book.com", "hindawi.org", "foulabook.com", "ketabonline.com", "kotobati.com", "bilarabiya.net",
+        "waqfeya.net", "al-maktaba.org", "shamela.ws", "islamhouse.com", "alukah.net", "ketab4all.com",
+        "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "books-library.net", "ketabpedia.com",
+        "ar.wikisource.org", "scribd.com", "dzexams.com", "ency-education.com", "ar.wikibooks.org", "al-mostafa.com",
+        "archive.org", "mohamedrabeea.com",
+    )
+
+    /** مكتبات عالمية مفتوحة وقانونية (إنجليزية وفرنسية وغيرها) */
+    private val openSites = listOf(
+        "gutenberg.org", "standardebooks.org", "manybooks.com", "feedbooks.com", "planetebook.com", "fulltextarchive.com",
+        "openlibrary.org", "wikisource.org", "wikibooks.org", "free-ebooks.net", "bookboon.com", "fadedpage.com",
+        "hathitrust.org", "loyalbooks.com", "openstax.org", "libretexts.org", "doabooks.org", "oapen.org",
+        "core.ac.uk", "arxiv.org", "ebooksgratuits.com", "bibebook.com", "gallica.bnf.fr", "bibliotheque-numerique.tv5monde.com",
     )
 
     private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
@@ -201,15 +212,19 @@ object BookRepo {
         )
     }
 
-    /** مكتبات عربية ومدرسية: بحث مقيّد بمواقعها، بمجموعات متوازية ثم متصفح مخفي إن لم يظهر شيء */
-    suspend fun arabic(q: String): List<Book> = coroutineScope {
-        val groups = arabicSites.chunked(4)
+    /** بحث مقيّد بقائمة مواقع، بمجموعات متوازية ثم متصفح مخفي إن لم يظهر شيء */
+    private suspend fun siteSearch(q: String, sites: List<String>): List<Book> = coroutineScope {
+        val groups = sites.chunked(7)
         val http = groups.map { g -> async { engineHttp("$q (" + g.joinToString(" OR ") { "site:$it" } + ")") } }.awaitAll().flatten()
-        fun keep(l: List<Pair<String, String>>) = l.filter { (u, _) -> siteOf(u).let { h -> arabicSites.any { h == it || h.endsWith(".$it") } } }
+        fun keep(l: List<Pair<String, String>>) = l.filter { (u, _) -> siteOf(u).let { h -> sites.any { h == it || h.endsWith(".$it") } } }
         var res = keep(http)
-        if (res.size < 3) res = res + keep(engineWeb("$q (" + arabicSites.take(8).joinToString(" OR ") { "site:$it" } + ")"))
-        res.distinctBy { it.first }.take(25).map { toBook(it.first, it.second) }
+        if (res.size < 3) res = res + keep(engineWeb("$q (" + sites.take(8).joinToString(" OR ") { "site:$it" } + ")"))
+        res.distinctBy { it.first }.take(30).map { toBook(it.first, it.second) }
     }
+
+    suspend fun arabic(q: String): List<Book> = siteSearch(q, arabicSites)
+
+    suspend fun openLibs(q: String): List<Book> = siteSearch(q, openSites)
 
     /** ملفات PDF من الويب عموماً (كتب مدرسية وعلمية وأدبية) */
     suspend fun web(q: String): List<Book> = coroutineScope {
@@ -265,6 +280,7 @@ object BookRepo {
             Source.ARABIC -> arabic(q)
             Source.WEB -> web(q)
             Source.OAPEN -> oapen(q)
+            Source.OPEN -> openLibs(q)
         }
         val r = relevant(q, raw)
         if (r.isNotEmpty()) {

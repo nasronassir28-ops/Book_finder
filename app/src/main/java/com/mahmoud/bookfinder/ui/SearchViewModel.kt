@@ -93,7 +93,12 @@ class SearchViewModel : ViewModel() {
             finalResults.forEach { (s, r) ->
                 val books = r.getOrNull()
                 if (books == null) {
-                    val msg = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+                    val ex = r.exceptionOrNull()
+                    val msg = when (ex) {
+                        is java.net.UnknownHostException, is java.net.ConnectException -> "لا يوجد اتصال بالإنترنت"
+                        is java.net.SocketTimeoutException -> "انتهت مهلة الاتصال"
+                        else -> ex?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+                    }
                     if (!s.optional) { failed += s.label + " (" + msg + ")"; mandatoryFailed++ }
                     if (firstErr.isEmpty()) firstErr = msg
                 } else total += books.size

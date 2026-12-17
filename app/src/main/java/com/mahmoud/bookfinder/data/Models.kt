@@ -7,6 +7,7 @@ enum class Source(val label: String, val optional: Boolean = false) {
     ARABIC("مكتبات عربية ومدرسية", optional = true),
     WEB("ملفات PDF من الويب", optional = true),
     OAPEN("كتب علمية مفتوحة", optional = true),
+    OPEN("مكتبات عالمية مفتوحة", optional = true),
 }
 
 /** رموز اللغة لكل مصدر (نفس جدول LANG في نسخة الويب) */
