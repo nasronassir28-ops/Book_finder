@@ -1,6 +1,9 @@
 package com.mahmoud.bookfinder.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -123,7 +126,8 @@ object BookRepo {
 
     private val arabicSites = listOf(
         "noor-book.com", "hindawi.org", "foulabook.com", "ketabonline.com", "kotobati.com",
-        "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "ebooks.univ-setif.dz", "books-library.net",
+        "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "books-library.net",
+        "scribd.com", "dzexams.com", "ency-education.com", "ketabpedia.com", "wikisource.org",
     )
 
     private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
@@ -143,47 +147,133 @@ object BookRepo {
 
     private fun siteOf(u: String): String = runCatching { java.net.URI(u).host.orEmpty().removePrefix("www.") }.getOrDefault("")
 
-    /** بحث تلقائي في المكتبات العربية عبر محركات البحث (DuckDuckGo ثم Bing) مقيّداً بمواقعها */
-    suspend fun arabic(q: String): List<Book> {
-        val sites = arabicSites.joinToString(" OR ") { "site:$it" }
-        val found = LinkedHashMap<String, Book>()
-        fun add(url: String, title: String) {
-            val host = siteOf(url)
-            if (host.isEmpty() || title.isEmpty()) return
-            if (arabicSites.none { host == it || host.endsWith(".$it") }) return
-            found.putIfAbsent(url, Book(
-                key = "ar:$url", title = title, author = host, cover = null,
-                links = listOf(DownloadLink("فتح صفحة الكتاب", url, main = true, page = true)),
-            ))
+    private suspend fun <T> attempt(f: suspend () -> T): T? =
+        try { f() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+
+    private val ddgRe = Regex("""<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+    private val bingRe = Regex("""<li class="b_algo".*?<a[^>]*href="(https?://[^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+    private val googleRe = Regex("""<a[^>]+href="((?:https?://|/url\?)[^"]+)"[^>]*>(?:(?!</a>).)*?<h3[^>]*>(.*?)</h3>""", RegexOption.DOT_MATCHES_ALL)
+
+    private fun fixUrl(raw: String): String {
+        var u = raw.replace("&amp;", "&")
+        val i = u.indexOf("uddg=")
+        if (i >= 0) u = java.net.URLDecoder.decode(u.substring(i + 5).substringBefore("&"), "UTF-8")
+        if (u.startsWith("//")) u = "https:$u"
+        if (u.startsWith("/url?")) {
+            Regex("[?&]q=([^&]+)").find(u)?.let { u = java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
         }
-        var err: Exception? = null
-        var ok = false
-        val queries = listOf("$q ($sites)", "$q pdf ($sites)")
-        for (qq in queries) {
-            if (found.size >= 15) break
-            try {
-                val h = getHtml("https://html.duckduckgo.com/html/?q=${enc(qq)}")
-                ok = true
-                Regex("""<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL).findAll(h).forEach { m ->
-                    var u = m.groupValues[1].replace("&amp;", "&")
-                    val i = u.indexOf("uddg=")
-                    if (i >= 0) u = java.net.URLDecoder.decode(u.substring(i + 5).substringBefore("&"), "UTF-8")
-                    if (u.startsWith("//")) u = "https:$u"
-                    add(u, clean(m.groupValues[2]))
+        if (siteOf(u).endsWith("bing.com") && u.contains("/ck/a")) {
+            Regex("[?&]u=a1([^&]+)").find(u)?.let { m ->
+                runCatching {
+                    u = String(android.util.Base64.decode(m.groupValues[1], android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP))
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { err = e }
+            }
         }
-        if (found.size < 5) {
-            try {
-                val h = getHtml("https://www.bing.com/search?q=${enc("$q ($sites)")}&setlang=ar")
-                ok = true
-                Regex("""<li class="b_algo".*?<a[^>]*href="(https?://[^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL).findAll(h).forEach { m ->
-                    add(m.groupValues[1].replace("&amp;", "&"), clean(m.groupValues[2]))
+        return u
+    }
+
+    private fun parse(re: Regex, h: String): List<Pair<String, String>> =
+        re.findAll(h).map { fixUrl(it.groupValues[1]) to clean(it.groupValues[2]) }
+            .filter { it.first.startsWith("http") && it.second.isNotEmpty() && !siteOf(it.first).let { x -> x.endsWith("bing.com") || x.endsWith("google.com") || x.endsWith("duckduckgo.com") } }
+            .toList()
+
+    /** محركات البحث باتصال سريع: DuckDuckGo ثم Bing */
+    private suspend fun engineHttp(query: String): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        attempt { parse(ddgRe, getHtml("https://html.duckduckgo.com/html/?q=${enc(query)}")) }?.let { out += it }
+        if (out.size < 3) attempt { parse(bingRe, getHtml("https://www.bing.com/search?q=${enc(query)}&setlang=ar")) }?.let { out += it }
+        return out
+    }
+
+    /** متصفح حقيقي مخفي (للحالات التي تحجب فيها المواقع الاتصال البسيط): Bing ثم Google */
+    private suspend fun engineWeb(query: String): List<Pair<String, String>> {
+        attempt { parse(bingRe, WebFetcher.html("https://www.bing.com/search?q=${enc(query)}&setlang=ar")) }?.let { if (it.isNotEmpty()) return it }
+        attempt { parse(googleRe, WebFetcher.html("https://www.google.com/search?q=${enc(query)}&hl=ar&num=20", 1200)) }?.let { if (it.isNotEmpty()) return it }
+        return emptyList()
+    }
+
+    private fun toBook(url: String, title: String): Book {
+        val host = siteOf(url)
+        val pdf = url.lowercase(Locale.ROOT).substringBefore("?").endsWith(".pdf")
+        return Book(
+            key = "web:$url", title = title, author = host, cover = null,
+            links = listOf(if (pdf) DownloadLink("تحميل PDF", url, main = true) else DownloadLink("فتح صفحة الكتاب", url, main = true, page = true)),
+        )
+    }
+
+    /** مكتبات عربية ومدرسية: بحث مقيّد بمواقعها، بمجموعات متوازية ثم متصفح مخفي إن لم يظهر شيء */
+    suspend fun arabic(q: String): List<Book> = coroutineScope {
+        val groups = arabicSites.chunked(4)
+        val http = groups.map { g -> async { engineHttp("$q (" + g.joinToString(" OR ") { "site:$it" } + ")") } }.awaitAll().flatten()
+        fun keep(l: List<Pair<String, String>>) = l.filter { (u, _) -> siteOf(u).let { h -> arabicSites.any { h == it || h.endsWith(".$it") } } }
+        var res = keep(http)
+        if (res.size < 3) res = res + keep(engineWeb("$q (" + arabicSites.take(8).joinToString(" OR ") { "site:$it" } + ")"))
+        res.distinctBy { it.first }.take(25).map { toBook(it.first, it.second) }
+    }
+
+    /** ملفات PDF من الويب عموماً (كتب مدرسية وعلمية وأدبية) */
+    suspend fun web(q: String): List<Book> = coroutineScope {
+        val a = async { engineHttp("$q filetype:pdf") }
+        val b = async { engineHttp("تحميل كتاب $q pdf") }
+        var res = (a.await() + b.await())
+        if (res.size < 3) res = res + engineWeb("$q filetype:pdf")
+        res.distinctBy { it.first }.take(25).map { toBook(it.first, it.second) }
+    }
+
+    /** OAPEN: كتب علمية أكاديمية مفتوحة */
+    suspend fun oapen(q: String): List<Book> {
+        val arr = JSONArray(getJson("https://library.oapen.org/rest/search?query=${enc(q)}&expand=metadata,bitstreams&limit=15"))
+        val out = ArrayList<Book>()
+        for (i in 0 until arr.length()) {
+            val it = arr.getJSONObject(i)
+            val title = it.optString("name").ifEmpty { continue }
+            var author = ""
+            it.optJSONArray("metadata")?.let { m ->
+                for (j in 0 until m.length()) { val o = m.getJSONObject(j); if (o.optString("key") == "dc.contributor.author") { author = o.optString("value"); break } }
+            }
+            val links = ArrayList<DownloadLink>()
+            it.optJSONArray("bitstreams")?.let { bs ->
+                for (j in 0 until bs.length()) {
+                    val o = bs.getJSONObject(j)
+                    if (o.optString("mimeType").contains("pdf") && links.isEmpty()) {
+                        val rl = o.optString("retrieveLink")
+                        if (rl.isNotEmpty()) links += DownloadLink("PDF", "https://library.oapen.org$rl", main = true)
+                    }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { err = e }
+            }
+            if (links.isEmpty()) {
+                val h = it.optString("handle")
+                if (h.isNotEmpty()) links += DownloadLink("فتح صفحة الكتاب", "https://library.oapen.org/handle/$h", main = true, page = true)
+            }
+            if (links.isNotEmpty()) out += Book("oapen:$title", title, author, null, links)
         }
-        if (found.isEmpty() && !ok && err != null) throw err
-        return found.values.take(20)
+        return out
+    }
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, List<Book>>()
+
+    /** نقطة الدخول الموحّدة: مخزن مؤقت + تصفية + ترتيب بالأقرب */
+    suspend fun search(s: Source, q: String, l: Lang): List<Book> {
+        val key = "${s.name}|${l.name}|${norm(q)}"
+        cache[key]?.let { return it }
+        val raw = when (s) {
+            Source.ARCHIVE -> archive(q, l)
+            Source.GUTENBERG -> gutenberg(q, l)
+            Source.GOOGLE -> google(q, l)
+            Source.ARABIC -> arabic(q)
+            Source.WEB -> web(q)
+            Source.OAPEN -> oapen(q)
+        }
+        val r = relevant(q, raw)
+        if (r.isNotEmpty()) cache[key] = r
+        return r
+    }
+
+    /** صيغة بديلة للطلب: بلا كلمات عامة ولا «ال» التعريف */
+    fun variant(q: String): String? {
+        val v = q.split(" ").filter { it.isNotBlank() && it.lowercase(Locale.ROOT) !in stopWords }
+            .joinToString(" ") { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
+        return v.takeIf { it.isNotBlank() && it != q }
     }
 
     private fun norm(x: String): String = x.lowercase(Locale.ROOT)
@@ -191,17 +281,23 @@ object BookRepo {
         .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه')
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    /** يُبقي الكتب التي يحوي عنوانها/مؤلفها كل كلمات الطلب (غير العامة)؛ وإن لم يوجد شيء فمعظم الكلمات */
+    /** يُبقي الكتب التي يحوي عنوانها/مؤلفها كل كلمات الطلب (غير العامة) مرتّبة بالأقرب؛ وإن لم يوجد شيء فما يطابق نصف الكلمات */
     fun relevant(q: String, books: List<Book>): List<Book> {
+        val sw = stopWords.map(::norm).toSet()
         val toks = norm(q).split(" ").filter { it.isNotEmpty() }
-        val core = toks.filter { it !in stopWords.map(::norm) }.ifEmpty { toks }
+        val core = toks.filter { it !in sw }.ifEmpty { toks }
             .map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
         if (core.isEmpty()) return books
+        val phrase = core.joinToString(" ")
         fun hits(b: Book): Int { val h = norm(b.title + " " + b.author); return core.count { h.contains(it) } }
+        fun score(b: Book): Int {
+            val t = norm(b.title)
+            return hits(b) * 10 + (if (t.contains(phrase)) 20 else 0) + (if (t.removePrefix("ال") == phrase) 40 else 0)
+        }
         val full = books.filter { hits(it) == core.size }
-        if (full.isNotEmpty()) return full
-        val need = (core.size + 1) / 2 + if (core.size > 2) 0 else 0
-        return books.filter { hits(it) >= maxOf(need, 1) && hits(it) > 0 }.sortedByDescending { hits(it) }
+        if (full.isNotEmpty()) return full.sortedByDescending { score(it) }
+        val need = maxOf((core.size + 1) / 2, 1)
+        return books.filter { hits(it) >= need }.sortedByDescending { score(it) }
     }
 
     private val stopWords = setOf("كتاب", "الكتاب", "رواية", "تحميل", "كتب", "pdf", "book", "books", "download", "livre", "télécharger")

@@ -1,10 +1,12 @@
 package com.mahmoud.bookfinder.data
 
-enum class Source(val label: String) {
+enum class Source(val label: String, val optional: Boolean = false) {
     ARCHIVE("أرشيف الإنترنت"),
     GUTENBERG("مشروع غوتنبرغ"),
     GOOGLE("كتب جوجل المجانية"),
-    ARABIC("مكتبات عربية (نور، هنداوي، كتب أونلاين...)"),
+    ARABIC("مكتبات عربية ومدرسية", optional = true),
+    WEB("ملفات PDF من الويب", optional = true),
+    OAPEN("كتب علمية مفتوحة", optional = true),
 }
 
 /** رموز اللغة لكل مصدر (نفس جدول LANG في نسخة الويب) */

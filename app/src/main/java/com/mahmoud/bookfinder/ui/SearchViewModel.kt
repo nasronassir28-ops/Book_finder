@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mahmoud.bookfinder.data.Book
 import com.mahmoud.bookfinder.data.BookRepo
 import com.mahmoud.bookfinder.data.FilesState
 import com.mahmoud.bookfinder.data.Lang
@@ -54,46 +55,54 @@ class SearchViewModel : ViewModel() {
         val picked = Source.entries.filter { it in sources }
         val l = lang
         job = viewModelScope.launch {
-            val results = picked.map { s ->
-                async {
-                    try {
-                        Result.success(
-                            when (s) {
-                                Source.ARCHIVE -> BookRepo.archive(q, l)
-                                Source.GUTENBERG -> BookRepo.gutenberg(q, l)
-                                Source.GOOGLE -> BookRepo.google(q, l)
-                                Source.ARABIC -> BookRepo.arabic(q)
-                            },
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Result.failure(e)
+            var attempt = q
+            var finalResults = LinkedHashMap<Source, Result<List<Book>>>()
+            for (round in 0..1) {
+                val results = LinkedHashMap<Source, Result<List<Book>>>()
+                finalResults = results
+                kotlinx.coroutines.coroutineScope {
+                    picked.forEach { s ->
+                        launch {
+                            val r = try {
+                                Result.success(BookRepo.search(s, attempt, l))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure(e)
+                            }
+                            results[s] = r
+                            sections = picked.mapNotNull { x -> results[x]?.getOrNull()?.takeIf { it.isNotEmpty() }?.let { Section(x, it) } }
+                            if (results.size < picked.size) {
+                                status = Status("جارٍ البحث... (${results.size}/${picked.size} مصادر)")
+                            }
+                        }
                     }
                 }
-            }.awaitAll()
-
-            val ok = ArrayList<Section>()
+                if (results.values.any { (it.getOrNull()?.size ?: 0) > 0 }) break
+                val v = BookRepo.variant(q)
+                if (round == 0 && v != null && v != attempt) {
+                    status = Status("لا نتائج. أجرّب صيغة أخرى للكلمات...")
+                    attempt = v
+                } else break
+            }
+            loading = false
             val failed = ArrayList<String>()
             var firstErr = ""
             var total = 0
-            results.forEachIndexed { i, r ->
-                val s = picked[i]
-                val books = r.getOrNull()?.let { BookRepo.relevant(q, it) }
+            var mandatoryFailed = 0
+            finalResults.forEach { (s, r) ->
+                val books = r.getOrNull()
                 if (books == null) {
-                    failed += s.label + " (" + (r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()) + ")"
-                    if (firstErr.isEmpty()) firstErr = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
-                } else if (books.isNotEmpty()) {
-                    total += books.size
-                    ok += Section(s, books)
-                }
+                    val msg = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+                    if (!s.optional) { failed += s.label + " (" + msg + ")"; mandatoryFailed++ }
+                    if (firstErr.isEmpty()) firstErr = msg
+                } else total += books.size
             }
-            sections = ok
-            loading = false
+            val mandatory = picked.count { !it.optional }
             status = when {
-                total == 0 && failed.size == picked.size ->
+                total == 0 && mandatory > 0 && mandatoryFailed == mandatory ->
                     Status("تعذر الاتصال بالمصادر ($firstErr). تحقق من الإنترنت ثم أعد المحاولة.", true)
-                total == 0 -> Status("لا توجد نتائج. جرّب كلمات أقصر أو اسم المؤلف. [تشخيص أرشيف: ${BookRepo.trace}]" + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
+                total == 0 -> Status("لا توجد نتيجة مطابقة تماماً لـ «$q». جرّب اسم المؤلف أو كلمات أقل." + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
                 else -> Status("$total نتيجة" + if (failed.isNotEmpty()) " — تعذر الاتصال بـ ${failed.joinToString("، ")}" else "")
             }
         }

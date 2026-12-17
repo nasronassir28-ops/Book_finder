@@ -1,0 +1,63 @@
+package com.mahmoud.bookfinder.data
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import java.io.IOException
+import kotlin.coroutines.resume
+
+/** متصفح مخفي (WebView) يحمّل الصفحة كمتصفح حقيقي بجافاسكربت ويعيد HTML الناتج */
+object WebFetcher {
+    @SuppressLint("StaticFieldLeak")
+    private var app: Context? = null
+
+    fun init(c: Context) { app = c.applicationContext }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    suspend fun html(url: String, waitMs: Long = 1500, timeoutMs: Long = 20_000): String {
+        val r = withTimeoutOrNull(timeoutMs) {
+            withContext(Dispatchers.Main) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    val ctx = app
+                    if (ctx == null) { cont.resume(null); return@suspendCancellableCoroutine }
+                    val wv = WebView(ctx)
+                    var done = false
+                    fun finish(res: String?) {
+                        if (done) return
+                        done = true
+                        runCatching { wv.stopLoading(); wv.destroy() }
+                        if (cont.isActive) cont.resume(res)
+                    }
+                    wv.settings.javaScriptEnabled = true
+                    wv.settings.domStorageEnabled = true
+                    wv.settings.userAgentString =
+                        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
+                    wv.webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(v: WebView, u: String?) {
+                            v.postDelayed({
+                                if (done) return@postDelayed
+                                v.evaluateJavascript("document.documentElement.outerHTML") { s ->
+                                    finish(runCatching { JSONArray("[$s]").getString(0) }.getOrNull())
+                                }
+                            }, waitMs)
+                        }
+                        override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
+                            if (req.isForMainFrame) finish(null)
+                        }
+                    }
+                    cont.invokeOnCancellation { wv.post { if (!done) { done = true; runCatching { wv.destroy() } } } }
+                    wv.loadUrl(url)
+                }
+            }
+        }
+        return r ?: throw IOException("تعذر تحميل الصفحة عبر المتصفح")
+    }
+}
