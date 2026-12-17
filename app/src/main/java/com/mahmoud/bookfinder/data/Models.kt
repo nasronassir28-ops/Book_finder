@@ -4,6 +4,7 @@ enum class Source(val label: String) {
     ARCHIVE("أرشيف الإنترنت"),
     GUTENBERG("مشروع غوتنبرغ"),
     GOOGLE("كتب جوجل المجانية"),
+    ARABIC("مكتبات عربية (نور، هنداوي، كتب أونلاين...)"),
 }
 
 /** رموز اللغة لكل مصدر (نفس جدول LANG في نسخة الويب) */
@@ -19,6 +20,7 @@ data class DownloadLink(
     val url: String,
     val main: Boolean = false,
     val size: String = "",
+    val page: Boolean = false,
 )
 
 data class Book(

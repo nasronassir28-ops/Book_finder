@@ -62,6 +62,7 @@ class SearchViewModel : ViewModel() {
                                 Source.ARCHIVE -> BookRepo.archive(q, l)
                                 Source.GUTENBERG -> BookRepo.gutenberg(q, l)
                                 Source.GOOGLE -> BookRepo.google(q, l)
+                                Source.ARABIC -> BookRepo.arabic(q)
                             },
                         )
                     } catch (e: CancellationException) {

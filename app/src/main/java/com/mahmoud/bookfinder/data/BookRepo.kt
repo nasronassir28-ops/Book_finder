@@ -121,6 +121,71 @@ object BookRepo {
         return out
     }
 
+    private val arabicSites = listOf(
+        "noor-book.com", "hindawi.org", "foulabook.com", "ketabonline.com", "kotobati.com",
+        "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "ebooks.univ-setif.dz", "books-library.net",
+    )
+
+    private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 25_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            c.setRequestProperty("Accept-Language", "ar,en;q=0.8")
+            if (c.responseCode !in 200..299) throw IOException("HTTP ${c.responseCode}")
+            c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally { c.disconnect() }
+    }
+
+    private fun clean(h: String): String = android.text.Html.fromHtml(h, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+
+    private fun siteOf(u: String): String = runCatching { java.net.URI(u).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+
+    /** بحث تلقائي في المكتبات العربية عبر محركات البحث (DuckDuckGo ثم Bing) مقيّداً بمواقعها */
+    suspend fun arabic(q: String): List<Book> {
+        val sites = arabicSites.joinToString(" OR ") { "site:$it" }
+        val found = LinkedHashMap<String, Book>()
+        fun add(url: String, title: String) {
+            val host = siteOf(url)
+            if (host.isEmpty() || title.isEmpty()) return
+            if (arabicSites.none { host == it || host.endsWith(".$it") }) return
+            found.putIfAbsent(url, Book(
+                key = "ar:$url", title = title, author = host, cover = null,
+                links = listOf(DownloadLink("فتح صفحة الكتاب", url, main = true, page = true)),
+            ))
+        }
+        var err: Exception? = null
+        var ok = false
+        val queries = listOf("$q ($sites)", "$q pdf ($sites)")
+        for (qq in queries) {
+            if (found.size >= 15) break
+            try {
+                val h = getHtml("https://html.duckduckgo.com/html/?q=${enc(qq)}")
+                ok = true
+                Regex("""<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL).findAll(h).forEach { m ->
+                    var u = m.groupValues[1].replace("&amp;", "&")
+                    val i = u.indexOf("uddg=")
+                    if (i >= 0) u = java.net.URLDecoder.decode(u.substring(i + 5).substringBefore("&"), "UTF-8")
+                    if (u.startsWith("//")) u = "https:$u"
+                    add(u, clean(m.groupValues[2]))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { err = e }
+        }
+        if (found.size < 5) {
+            try {
+                val h = getHtml("https://www.bing.com/search?q=${enc("$q ($sites)")}&setlang=ar")
+                ok = true
+                Regex("""<li class="b_algo".*?<a[^>]*href="(https?://[^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL).findAll(h).forEach { m ->
+                    add(m.groupValues[1].replace("&amp;", "&"), clean(m.groupValues[2]))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { err = e }
+        }
+        if (found.isEmpty() && !ok && err != null) throw err
+        return found.values.take(20)
+    }
+
     private val stopWords = setOf("كتاب", "الكتاب", "رواية", "تحميل", "كتب", "pdf", "book", "books", "download", "livre", "télécharger")
 
     /** يجمع نتائج عدة صيغ بحث (من الأدق إلى الأوسع) بلا تكرار، ثم Open Library إن كانت النتائج قليلة */
@@ -137,8 +202,8 @@ object BookRepo {
         fun anyWords(x: String) = "(title:($x) OR creator:($x) OR subject:($x) OR description:($x))"
 
         val queries = ArrayList<String>()
-        queries += "${strict(core)} AND $base$langQ"
-        if (core != t) queries += "${strict(t)} AND $base$langQ"
+        queries += "${strict(t)} AND $base$langQ"
+        if (core != t) queries += "${strict(core)} AND $base$langQ"
         queries += "${allWords(coreToks)} AND $base$langQ"
         if (langQ.isNotEmpty()) {
             queries += "${strict(core)} AND $base"

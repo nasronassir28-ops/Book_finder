@@ -149,7 +149,7 @@ fun BookScreen(vm: SearchViewModel) {
                         filesState = book.archiveId?.let { vm.files[it] },
                         onNeedFiles = { book.archiveId?.let(vm::loadFiles) },
                         onRetry = { book.archiveId?.let(vm::loadFiles) },
-                        onDownload = { l -> Downloader.enqueue(context, l.url, book.title, l.label) },
+                        onDownload = { l -> if (l.page) openInBrowser(context, l.url) else Downloader.enqueue(context, l.url, book.title, l.label) },
                         onOpenPage = { openInBrowser(context, "https://archive.org/details/${Uri.encode(book.archiveId.orEmpty())}") },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
