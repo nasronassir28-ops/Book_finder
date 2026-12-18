@@ -127,7 +127,7 @@ class SearchViewModel : ViewModel() {
         files[id] = FilesState.Loading
         viewModelScope.launch {
             files[id] = try {
-                FilesState.Ready(BookRepo.archiveFiles(id))
+                FilesState.Ready(if (id.startsWith("http")) BookRepo.resolvePage(id) else BookRepo.archiveFiles(id))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

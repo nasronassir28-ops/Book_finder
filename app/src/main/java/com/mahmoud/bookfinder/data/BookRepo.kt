@@ -256,7 +256,8 @@ object BookRepo {
         val pdf = url.lowercase(Locale.ROOT).substringBefore("?").endsWith(".pdf")
         return Book(
             key = "web:$url", title = title, author = host, cover = null,
-            links = listOf(if (pdf) DownloadLink("تحميل PDF", url, main = true) else DownloadLink("فتح صفحة الكتاب", url, main = true, page = true)),
+            links = listOf(if (pdf) DownloadLink("PDF", url, main = true) else DownloadLink("فتح صفحة الكتاب", url, main = true, page = true)),
+            resolveUrl = if (pdf) null else url,
         )
     }
 
@@ -288,6 +289,81 @@ object BookRepo {
     suspend fun web(q: String): List<Book> {
         val r = webAll(q)
         return (r.filter { isKnown(it.first) } + r.filterNot { isKnown(it.first) }).take(40).map { toBook(it.first, it.second) }
+    }
+
+    // ---------- استخراج رابط الملف المباشر من صفحة كتاب ----------
+    private val attrRe = Regex("""(?:href|src|data-url|data-href|data-link|content)\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val fileExt = Regex("""\.(pdf|epub|mobi)(?:$|[?#])""", RegexOption.IGNORE_CASE)
+
+    private fun pdfCandidates(h: String, base: String): List<String> {
+        if (h.isEmpty()) return emptyList()
+        val exts = LinkedHashSet<String>()
+        val others = LinkedHashSet<String>()
+        attrRe.findAll(h.replace("\\/", "/")).forEach { m ->
+            val raw = m.groupValues[1].replace("&amp;", "&").trim()
+            if (raw.startsWith("#") || raw.startsWith("javascript") || raw.startsWith("mailto")) return@forEach
+            val u = runCatching { java.net.URI(base).resolve(raw.replace(" ", "%20")).toString() }.getOrNull() ?: return@forEach
+            if (!u.startsWith("http")) return@forEach
+            val l = u.lowercase(Locale.ROOT)
+            when {
+                fileExt.containsMatchIn(l) -> exts += u
+                (l.contains("download") || l.contains("/dl/") || l.contains("attachment")) &&
+                    !Regex("""\.(css|js|png|jpe?g|gif|webp|svg|ico|woff2?)(\?|$)""").containsMatchIn(l) -> others += u
+            }
+        }
+        return (exts + others).toList()
+    }
+
+    private fun sizeText(n: Long): String = when {
+        n >= 1_048_576 -> String.format(Locale.US, "%.1f MB", n / 1_048_576.0)
+        n >= 1024 -> "${n / 1024} KB"
+        else -> ""
+    }
+
+    /** يتحقق أن الرابط ملف فعلي (وليس صفحة HTML) ويعيد حجمه */
+    private suspend fun checkFile(u: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        val c = try { URL(u).openConnection() as HttpURLConnection } catch (e: Exception) { return@withContext null }
+        try {
+            c.requestMethod = "HEAD"
+            c.connectTimeout = 8_000
+            c.readTimeout = 8_000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+            val code = c.responseCode
+            val type = (c.contentType ?: "").lowercase(Locale.ROOT)
+            if (code in 200..299 && (type.contains("pdf") || type.contains("epub") || type.contains("octet-stream") || type.contains("mobi") || type.contains("zip")))
+                u to sizeText(c.contentLengthLong)
+            else if (code in 200..299 && type.contains("html")) null
+            else if (fileExt.containsMatchIn(u.lowercase(Locale.ROOT))) u to ""
+            else null
+        } catch (e: Exception) {
+            if (fileExt.containsMatchIn(u.lowercase(Locale.ROOT))) u to "" else null
+        } finally { c.disconnect() }
+    }
+
+    private fun fileLabel(u: String): String = when {
+        u.lowercase(Locale.ROOT).contains(".epub") -> "EPUB"
+        u.lowercase(Locale.ROOT).contains(".mobi") -> "MOBI"
+        else -> "PDF"
+    }
+
+    suspend fun resolvePage(url: String): List<DownloadLink> {
+        withContext(Dispatchers.IO) { Store.getFiles(url) }?.let { if (it.isNotEmpty()) return it }
+        var cands = pdfCandidates(attempt { getHtml(url) } ?: "", url)
+        var ok = verify(cands)
+        if (ok.isEmpty()) {
+            cands = pdfCandidates(attempt { WebFetcher.html(url, 2000, 20_000, desktop = true) } ?: "", url)
+            ok = verify(cands)
+        }
+        val page = DownloadLink("صفحة الكتاب", url, page = true)
+        if (ok.isEmpty()) return listOf(page)
+        val links = ok.take(4).mapIndexed { i, (u, size) -> DownloadLink(fileLabel(u), u, main = i == 0, size = size) } + page
+        withContext(Dispatchers.IO) { Store.putFiles(url, links) }
+        return links
+    }
+
+    private suspend fun verify(c: List<String>): List<Pair<String, String>> = coroutineScope {
+        c.take(8).map { async { checkFile(it) } }.awaitAll().filterNotNull()
     }
 
     /** OAPEN: كتب علمية أكاديمية مفتوحة */

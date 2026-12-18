@@ -35,6 +35,7 @@ object Store {
                             o.optString("cover").ifEmpty { null },
                             (0 until ls.length()).map { linkOf(ls.getJSONObject(it)) },
                             o.optString("aid").ifEmpty { null },
+                            o.optString("ru").ifEmpty { null },
                         )
                     }
                 }
@@ -72,7 +73,7 @@ object Store {
             books.forEach { (k, list) ->
                 b.put(k, JSONArray(list.map { x ->
                     JSONObject().put("key", x.key).put("title", x.title).put("author", x.author)
-                        .put("cover", x.cover ?: "").put("aid", x.archiveId ?: "")
+                        .put("cover", x.cover ?: "").put("aid", x.archiveId ?: "").put("ru", x.resolveUrl ?: "")
                         .put("links", JSONArray(x.links.map(::linkJson)))
                 }))
             }

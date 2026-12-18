@@ -151,11 +151,11 @@ fun BookScreen(vm: SearchViewModel) {
                 items(sec.books, key = { it.key }) { book ->
                     BookRow(
                         book = book,
-                        filesState = book.archiveId?.let { vm.files[it] },
-                        onNeedFiles = { book.archiveId?.let(vm::loadFiles) },
-                        onRetry = { book.archiveId?.let(vm::loadFiles) },
+                        filesState = (book.archiveId ?: book.resolveUrl)?.let { vm.files[it] },
+                        onNeedFiles = { (book.archiveId ?: book.resolveUrl)?.let(vm::loadFiles) },
+                        onRetry = { (book.archiveId ?: book.resolveUrl)?.let(vm::loadFiles) },
                         onDownload = { l -> if (l.page) openInBrowser(context, l.url) else Downloader.enqueue(context, l.url, book.title, l.label) },
-                        onOpenPage = { openInBrowser(context, "https://archive.org/details/${Uri.encode(book.archiveId.orEmpty())}") },
+                        onOpenPage = { openInBrowser(context, book.resolveUrl ?: "https://archive.org/details/${Uri.encode(book.archiveId.orEmpty())}") },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 }
@@ -184,7 +184,8 @@ private fun BookRow(
     onDownload: (DownloadLink) -> Unit,
     onOpenPage: () -> Unit,
 ) {
-    if (book.archiveId != null) LaunchedEffect(book.archiveId) { onNeedFiles() }
+    val fid = book.archiveId ?: book.resolveUrl
+    if (fid != null) LaunchedEffect(fid) { onNeedFiles() }
 
     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Cover(book)
@@ -200,7 +201,7 @@ private fun BookRow(
             )
             Spacer(Modifier.height(10.dp))
 
-            if (book.archiveId == null) {
+            if (fid == null) {
                 LinkButtons(book.links, onDownload, withSize = false)
             } else when (filesState) {
                 null, FilesState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,7 +232,7 @@ private fun BookRow(
 private fun LinkButtons(links: List<DownloadLink>, onDownload: (DownloadLink) -> Unit, withSize: Boolean) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         links.forEach { l ->
-            val text = if (withSize) "تحميل ${l.label}" + if (l.size.isNotEmpty()) " ${l.size}" else "" else l.label
+            val text = if (l.page) l.label else if (withSize) "تحميل ${l.label}" + if (l.size.isNotEmpty()) " ${l.size}" else "" else l.label
             if (l.main) Button(
                 onClick = { onDownload(l) }, shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.heightIn(min = 38.dp),

@@ -34,6 +34,8 @@ data class Book(
     val links: List<DownloadLink>,
     /** معرّف الكتاب في أرشيف الإنترنت: روابط ملفاته تُجلب عند الحاجة */
     val archiveId: String? = null,
+    /** صفحة ويب يُستخرج منها رابط الملف المباشر عند الحاجة */
+    val resolveUrl: String? = null,
 )
 
 data class Section(val source: Source, val books: List<Book>)
