@@ -454,7 +454,8 @@ object BookRepo {
             Source.OAPEN -> oapen(qa)
             Source.OPEN -> openLibs(qa)
         }
-        var r = relevant(q, raw)
+        // نتائج الويب العامة: Google رتّبها بالصلة أصلاً، فلا نصفّيها بصرامة (نكتفي بالترتيب)
+        var r = if (s == Source.WEB) rankOnly(q, raw) else relevant(q, raw)
         if (a.isNotEmpty()) {
             val at = norm(a).split(" ").filter { it.isNotEmpty() }.map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
             fun ah(b: Book): Int { val h = norm(b.title + " " + b.author); return at.count { h.contains(it) } }
@@ -482,6 +483,15 @@ object BookRepo {
         .replace(Regex("[\\u064B-\\u065F\\u0640]"), "")
         .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه')
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** ترتيب فقط بلا حذف: الأقرب للكلمات أولاً */
+    fun rankOnly(q: String, books: List<Book>): List<Book> {
+        val core = norm(q).split(" ").filter { it.isNotEmpty() }
+            .map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
+        if (core.isEmpty()) return books
+        fun hits(b: Book): Int { val h = norm(b.title + " " + b.author); return core.count { h.contains(it) } }
+        return books.sortedByDescending { hits(it) }
+    }
 
     /** يُبقي الكتب التي يحوي عنوانها/مؤلفها كل كلمات الطلب (غير العامة) مرتّبة بالأقرب؛ وإن لم يوجد شيء فما يطابق نصف الكلمات */
     fun relevant(q: String, books: List<Book>): List<Book> {
