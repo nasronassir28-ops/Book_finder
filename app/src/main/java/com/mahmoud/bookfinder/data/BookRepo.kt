@@ -126,7 +126,7 @@ object BookRepo {
 
     /** مكتبات عربية ومدرسية */
     private val arabicSites = listOf(
-        "noor-book.com", "hindawi.org", "foulabook.com", "ketabonline.com", "kotobati.com", "bilarabiya.net",
+        "8ghrb.com", "noor-book.com", "hindawi.org", "foulabook.com", "ketabonline.com", "kotobati.com", "bilarabiya.net",
         "waqfeya.net", "al-maktaba.org", "shamela.ws", "islamhouse.com", "alukah.net", "ketab4all.com",
         "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "books-library.net", "ketabpedia.com",
         "ar.wikisource.org", "scribd.com", "dzexams.com", "ency-education.com", "ar.wikibooks.org", "al-mostafa.com",
