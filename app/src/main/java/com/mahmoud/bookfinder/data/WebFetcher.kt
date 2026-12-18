@@ -24,7 +24,11 @@ object WebFetcher {
     fun init(c: Context) { app = c.applicationContext }
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun html(url: String, waitMs: Long = 1500, timeoutMs: Long = 20_000, desktop: Boolean = false): String {
+    suspend fun html(url: String, waitMs: Long = 1500, timeoutMs: Long = 20_000, desktop: Boolean = false): String =
+        run(url, "document.documentElement.outerHTML", waitMs, timeoutMs, desktop)
+
+    /** يحمّل الصفحة وينفّذ js ويعيد ناتجه نصاً */
+    suspend fun run(url: String, js: String, waitMs: Long = 1500, timeoutMs: Long = 20_000, desktop: Boolean = false): String {
         val r = withTimeoutOrNull(timeoutMs) {
             withContext(Dispatchers.Main) {
                 suspendCancellableCoroutine<String?> { cont ->
@@ -50,7 +54,7 @@ object WebFetcher {
                             // Handler وليس v.postDelayed: الـ WebView غير مرتبط بنافذة فلا تُنفَّذ مهام post عليه
                             handler.postDelayed({
                                 if (done) return@postDelayed
-                                v.evaluateJavascript("document.documentElement.outerHTML") { s ->
+                                v.evaluateJavascript(js) { s ->
                                     finish(runCatching { JSONArray("[$s]").getString(0) }.getOrNull())
                                 }
                             }, waitMs)

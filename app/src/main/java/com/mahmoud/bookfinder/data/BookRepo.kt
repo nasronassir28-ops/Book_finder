@@ -221,6 +221,39 @@ object BookRepo {
     /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
     @Volatile var webTrace: String = ""
 
+    private const val SERP_JS = "(function(){var out=[];var as=document.querySelectorAll('a');for(var i=0;i<as.length;i++){var a=as[i];var href=a.href||'';if(href.indexOf('http')!==0)continue;var h=a.querySelector('h3,h2,[role=heading]');var p=a.parentElement;var hh=0;var t='';if(h){hh=1;t=h.innerText;}else if(p&&(p.tagName=='H2'||p.tagName=='H3')){hh=1;t=a.innerText;}else{t=a.innerText||'';}out.push([href,(t||'').trim().substring(0,160),hh]);}return JSON.stringify({t:document.title,n:as.length,h:document.querySelectorAll('h3').length,r:out});})()"
+
+    private suspend fun fetchParsed(tag: String, url: String, log: StringBuilder): List<Pair<String, String>> {
+        return try {
+            val raw = WebFetcher.run(url, SERP_JS, 2500, 25_000, desktop = true)
+            val o = org.json.JSONObject(raw)
+            val arr = o.optJSONArray("r") ?: JSONArray()
+            val all = ArrayList<Triple<String, String, Int>>()
+            for (i in 0 until arr.length()) {
+                val e = arr.getJSONArray(i)
+                val u = fixUrl(e.getString(0))
+                val host = siteOf(u)
+                if (!u.startsWith("http") || host.isEmpty() || host.endsWith("google.com") || host.endsWith("bing.com") || host.endsWith("gstatic.com") ||
+                    host.endsWith("googleusercontent.com") || host.endsWith("microsoft.com") || host.endsWith("youtube.com") || host.endsWith("duckduckgo.com")) continue
+                val t = e.getString(1).trim()
+                if (t.length < 4) continue
+                all += Triple(u, t, e.optInt(2))
+            }
+            val heads = all.filter { it.third == 1 }
+            val chosen = (if (heads.isNotEmpty()) heads else all).distinctBy { it.first }
+            log.append("[$tag: «${o.optString("t").take(25)}» a=${o.optInt("n")} h=${o.optInt("h")} → ${chosen.size}]")
+            chosen.map { it.first to it.second }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.append("[$tag: فشل ${e.message ?: e.javaClass.simpleName}]")
+            emptyList()
+        }
+    }
+
+    /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
+    @Volatile var webTrace: String = ""
+
     private suspend fun fetchParsed(tag: String, url: String, log: StringBuilder): List<Pair<String, String>> {
         return try {
             val h = WebFetcher.html(url, 1500, 20_000, desktop = true)
