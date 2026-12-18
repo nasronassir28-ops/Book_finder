@@ -252,28 +252,6 @@ object BookRepo {
     }
 
     /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
-    @Volatile var webTrace: String = ""
-
-    private suspend fun fetchParsed(tag: String, url: String, log: StringBuilder): List<Pair<String, String>> {
-        return try {
-            val h = WebFetcher.html(url, 1500, 20_000, desktop = true)
-            val r = parseAny(h)
-            val flag = when {
-                h.contains("/sorry/") || h.contains("unusual traffic") || h.contains("captcha", true) -> " حظر/كابتشا"
-                h.contains("consent.google") -> " موافقة"
-                else -> ""
-            }
-            log.append("[$tag: ${h.length / 1000}KB → ${r.size}$flag]")
-            r
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.append("[$tag: فشل ${e.message ?: e.javaClass.simpleName}]")
-            emptyList()
-        }
-    }
-
-    /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
     private suspend fun webAll(q: String): List<Pair<String, String>> = webMutex.withLock {
         webCache[q]?.let { return@withLock it }
         val log = StringBuilder()
