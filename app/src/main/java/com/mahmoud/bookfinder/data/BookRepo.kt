@@ -219,17 +219,45 @@ object BookRepo {
     private val webCache = HashMap<String, List<Pair<String, String>>>()
 
     /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
+    @Volatile var webTrace: String = ""
+
+    private suspend fun fetchParsed(tag: String, url: String, log: StringBuilder): List<Pair<String, String>> {
+        return try {
+            val h = WebFetcher.html(url, 1500, 20_000, desktop = true)
+            val r = parseAny(h)
+            val flag = when {
+                h.contains("/sorry/") || h.contains("unusual traffic") || h.contains("captcha", true) -> " حظر/كابتشا"
+                h.contains("consent.google") -> " موافقة"
+                else -> ""
+            }
+            log.append("[$tag: ${h.length / 1000}KB → ${r.size}$flag]")
+            r
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.append("[$tag: فشل ${e.message ?: e.javaClass.simpleName}]")
+            emptyList()
+        }
+    }
+
+    /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
     private suspend fun webAll(q: String): List<Pair<String, String>> = webMutex.withLock {
         webCache[q]?.let { return@withLock it }
+        val log = StringBuilder()
         val res = ArrayList<Pair<String, String>>()
         coroutineScope {
-            listOf("$q pdf", q).map { qq ->
-                async { attempt { parseAny(WebFetcher.html("https://www.google.com/search?q=${enc(qq)}&hl=ar&num=20", 1500, 20_000, desktop = true)) } ?: emptyList() }
+            listOf("$q pdf", q).mapIndexed { i, qq ->
+                async { fetchParsed("g${i + 1}", "https://www.google.com/search?q=${enc(qq)}&hl=ar&num=20", log) }
             }.awaitAll().forEach { res += it }
         }
-        if (res.size < 6) attempt { parseAny(WebFetcher.html("https://www.bing.com/search?q=${enc("$q pdf")}&setlang=ar", 1500, 20_000, desktop = true)) }?.let { res += it }
-        if (res.size < 3) res += engineHttp("$q pdf")
+        if (res.size < 6) res += fetchParsed("bing", "https://www.bing.com/search?q=${enc("$q pdf")}&setlang=ar", log)
+        if (res.size < 3) {
+            val h = engineHttp("$q pdf")
+            log.append("[http: ${h.size}]")
+            res += h
+        }
         val out = res.distinctBy { it.first }
+        webTrace = log.toString()
         if (out.isNotEmpty()) webCache[q] = out
         out
     }

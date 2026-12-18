@@ -113,12 +113,13 @@ class SearchViewModel : ViewModel() {
                     if (firstErr.isEmpty()) firstErr = msg
                 } else total += books.size
             }
+            val diag = if (Source.WEB in picked || Source.ARABIC in picked) " [تشخيص الويب: ${BookRepo.webTrace}]" else ""
             val mandatory = picked.count { !it.optional }
             status = when {
                 total == 0 && mandatory > 0 && mandatoryFailed == mandatory ->
                     Status("تعذر الاتصال بالمصادر ($firstErr). تحقق من الإنترنت ثم أعد المحاولة.", true)
-                total == 0 -> Status("لا توجد نتيجة مطابقة تماماً لـ «$q». جرّب اسم المؤلف أو كلمات أقل." + if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "")
-                else -> Status("$total نتيجة" + if (failed.isNotEmpty()) " — تعذر الاتصال بـ ${failed.joinToString("، ")}" else "")
+                total == 0 -> Status("لا توجد نتيجة مطابقة تماماً لـ «$q». جرّب اسم المؤلف أو كلمات أقل." + (if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "") + diag)
+                else -> Status("$total نتيجة" + (if (failed.isNotEmpty()) " — تعذر الاتصال بـ ${failed.joinToString("، ")}" else "") + diag)
             }
         }
     }
