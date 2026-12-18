@@ -294,7 +294,7 @@ object BookRepo {
         val log = StringBuilder()
         val res = ArrayList<Pair<String, String>>()
         coroutineScope {
-            listOf("$q pdf", q).mapIndexed { i, qq ->
+            listOf("$q filetype:pdf", "$q pdf", q).mapIndexed { i, qq ->
                 async { fetchParsed("g${i + 1}", "https://www.google.com/search?q=${enc(qq)}&hl=ar&num=20", log) }
             }.awaitAll().forEach { res += it }
         }
@@ -371,6 +371,8 @@ object BookRepo {
     private val attrRe = Regex("""(?:href|src|data-url|data-href|data-link|content)\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val fileExt = Regex("""\.(pdf|epub|mobi)(?:$|[?#])""", RegexOption.IGNORE_CASE)
 
+    private val scriptRe = Regex("""https?://[^\s"'<>\\]+?\.(?:pdf|epub)(?:\?[^\s"'<>\\]*)?""", RegexOption.IGNORE_CASE)
+
     private fun pdfCandidates(h: String, base: String): List<String> {
         if (h.isEmpty()) return emptyList()
         val exts = LinkedHashSet<String>()
@@ -387,6 +389,7 @@ object BookRepo {
                     !Regex("""\.(css|js|png|jpe?g|gif|webp|svg|ico|woff2?)(\?|$)""").containsMatchIn(l) -> others += u
             }
         }
+        scriptRe.findAll(h.replace("\\/", "/")).forEach { exts += it.value.replace("&amp;", "&") }
         return (exts + others).toList()
     }
 
@@ -423,14 +426,24 @@ object BookRepo {
         else -> "PDF"
     }
 
+    private suspend fun findFiles(url: String, useWeb: Boolean, depth: Int): List<Pair<String, String>> {
+        val h = (if (useWeb) attempt { WebFetcher.html(url, 2000, 20_000, true) } else attempt { getHtml(url) }) ?: ""
+        val cands = pdfCandidates(h, url)
+        var ok = verify(cands)
+        if (ok.isEmpty() && depth > 0) {
+            val pages = cands.filter { !fileExt.containsMatchIn(it.lowercase(Locale.ROOT)) && it != url }.take(3)
+            for (p in pages) {
+                ok = findFiles(p, useWeb, depth - 1)
+                if (ok.isNotEmpty()) break
+            }
+        }
+        return ok
+    }
+
     suspend fun resolvePage(url: String): List<DownloadLink> {
         withContext(Dispatchers.IO) { Store.getFiles(url) }?.let { if (it.isNotEmpty()) return it }
-        var cands = pdfCandidates(attempt { getHtml(url) } ?: "", url)
-        var ok = verify(cands)
-        if (ok.isEmpty()) {
-            cands = pdfCandidates(attempt { WebFetcher.html(url, 2000, 20_000, desktop = true) } ?: "", url)
-            ok = verify(cands)
-        }
+        var ok = findFiles(url, false, 1)
+        if (ok.isEmpty()) ok = findFiles(url, true, 1)
         val page = DownloadLink("صفحة الكتاب", url, page = true)
         if (ok.isEmpty()) return listOf(page)
         val links = ok.take(4).mapIndexed { i, (u, size) -> DownloadLink(fileLabel(u), u, main = i == 0, size = size) } + page
@@ -526,7 +539,10 @@ object BookRepo {
         val core = norm(q).split(" ").filter { it.isNotEmpty() }
             .map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
         if (core.isEmpty()) return books
-        fun hits(b: Book): Int { val h = norm(b.title + " " + b.author); return core.count { h.contains(it) } }
+        fun hits(b: Book): Int {
+            val h = norm(b.title + " " + b.author)
+            return core.count { h.contains(it) } * 10 + (if (b.links.firstOrNull()?.page == false) 3 else 0)
+        }
         return books.sortedByDescending { hits(it) }
     }
 
