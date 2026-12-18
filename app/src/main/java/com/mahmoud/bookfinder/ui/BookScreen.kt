@@ -95,9 +95,14 @@ fun BookScreen(vm: SearchViewModel) {
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { go() }),
                     )
-                    Button(
+                    if (vm.loading) FilledTonalButton(
+                        onClick = { vm.cancelSearch() },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(56.dp),
+                    ) { Text("إلغاء", fontWeight = FontWeight.Bold) }
+                    else Button(
                         onClick = ::go,
-                        enabled = !vm.loading && vm.query.isNotBlank(),
+                        enabled = vm.query.isNotBlank(),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.height(56.dp),
                     ) { Text("بحث", fontWeight = FontWeight.Bold) }

@@ -39,6 +39,14 @@ class SearchViewModel : ViewModel() {
         sources = if (s in sources) sources - s else sources + s
     }
 
+    /** يوقف البحث الجاري ويُبقي ما وصل من نتائج */
+    fun cancelSearch() {
+        job?.cancel()
+        loading = false
+        val n = sections.sumOf { it.books.size }
+        status = Status(if (n > 0) "أُلغي البحث. $n نتيجة وصلت قبل الإلغاء." else "أُلغي البحث.")
+    }
+
     fun search() {
         val q = query.trim()
         if (q.isEmpty()) return

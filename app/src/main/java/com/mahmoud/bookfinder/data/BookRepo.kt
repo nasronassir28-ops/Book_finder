@@ -130,7 +130,8 @@ object BookRepo {
         "waqfeya.net", "al-maktaba.org", "shamela.ws", "islamhouse.com", "alukah.net", "ketab4all.com",
         "pdfbooksfree.com", "mktbtypdf.com", "kutubpdf.net", "arab-books.com", "books-library.net", "ketabpedia.com",
         "ar.wikisource.org", "scribd.com", "dzexams.com", "ency-education.com", "ar.wikibooks.org", "al-mostafa.com",
-        "archive.org", "mohamedrabeea.com",
+        "archive.org", "mohamedrabeea.com", "dorar.net", "islamweb.net", "al-eman.com", "saaid.net",
+        "asjp.cerist.dz", "theses.univ-oran1.dz", "kotob.com", "ar.wikipedia.org",
     )
 
     /** مكتبات عالمية مفتوحة وقانونية (إنجليزية وفرنسية وغيرها) */
@@ -138,7 +139,9 @@ object BookRepo {
         "gutenberg.org", "standardebooks.org", "manybooks.com", "feedbooks.com", "planetebook.com", "fulltextarchive.com",
         "openlibrary.org", "wikisource.org", "wikibooks.org", "free-ebooks.net", "bookboon.com", "fadedpage.com",
         "hathitrust.org", "loyalbooks.com", "openstax.org", "libretexts.org", "doabooks.org", "oapen.org",
-        "core.ac.uk", "arxiv.org", "ebooksgratuits.com", "bibebook.com", "gallica.bnf.fr", "bibliotheque-numerique.tv5monde.com",
+        "core.ac.uk", "arxiv.org", "gutenberg.net.au", "authorama.com", "bartleby.com", "readanybook.com", "bookrix.com",
+        "onlinebooks.library.upenn.edu", "europeana.eu", "zenodo.org", "textbookequity.org", "oercommons.org", "open.umn.edu",
+        "saylor.org", "cervantesvirtual.com", "ebooks-bnr.com", "projectgutenberg.ca", "ebooksgratuits.com", "bibebook.com", "gallica.bnf.fr", "bibliotheque-numerique.tv5monde.com",
     )
 
     private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
@@ -214,7 +217,7 @@ object BookRepo {
 
     /** بحث مقيّد بقائمة مواقع، بمجموعات متوازية ثم متصفح مخفي إن لم يظهر شيء */
     private suspend fun siteSearch(q: String, sites: List<String>): List<Book> = coroutineScope {
-        val groups = sites.chunked(7)
+        val groups = sites.chunked(9)
         val http = groups.map { g -> async { engineHttp("$q (" + g.joinToString(" OR ") { "site:$it" } + ")") } }.awaitAll().flatten()
         fun keep(l: List<Pair<String, String>>) = l.filter { (u, _) -> siteOf(u).let { h -> sites.any { h == it || h.endsWith(".$it") } } }
         var res = keep(http)
