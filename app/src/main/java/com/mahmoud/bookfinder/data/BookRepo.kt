@@ -221,7 +221,7 @@ object BookRepo {
     /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
     @Volatile var webTrace: String = ""
 
-    private const val SERP_JS = "(function(){var out=[];var as=document.querySelectorAll('a');for(var i=0;i<as.length;i++){var a=as[i];var href=a.href||'';if(href.indexOf('http')!==0)continue;var h=a.querySelector('h3,h2,[role=heading]');var p=a.parentElement;var hh=0;var t='';if(h){hh=1;t=h.innerText;}else if(p&&(p.tagName=='H2'||p.tagName=='H3')){hh=1;t=a.innerText;}else{t=a.innerText||'';}out.push([href,(t||'').trim().substring(0,160),hh]);}return JSON.stringify({t:document.title,n:as.length,h:document.querySelectorAll('h3').length,r:out});})()"
+    private const val SERP_JS = "(function(){var out=[];var as=document.querySelectorAll('a');for(var i=0;i<as.length;i++){var a=as[i];var href=a.href||'';if(href.indexOf('http')!==0)continue;var h=a.querySelector('h3,h2,[role=heading]');var p=a.parentElement;var hh=0;var t='';if(h){hh=1;t=h.innerText;}else if(p&&(p.tagName=='H2'||p.tagName=='H3')){hh=1;t=a.innerText;}else{t=a.innerText||'';}out.push([href,(t||'').trim().substring(0,160),hh]);}var hs=document.querySelectorAll('h3');for(var j=0;j<hs.length;j++){var c=hs[j].closest('a');if(!c){var pa=hs[j].parentElement;for(var k=0;k<3&&pa&&!c;k++){c=pa.querySelector('a[href]');pa=pa.parentElement;}}if(c&&c.href&&c.href.indexOf('http')===0)out.push([c.href,(hs[j].innerText||'').trim().substring(0,160),1]);}return JSON.stringify({t:document.title,n:as.length,h:document.querySelectorAll('h3').length,r:out});})()"
 
     private suspend fun fetchParsed(tag: String, url: String, log: StringBuilder): List<Pair<String, String>> {
         return try {
@@ -229,8 +229,10 @@ object BookRepo {
             val o = org.json.JSONObject(raw)
             val arr = o.optJSONArray("r") ?: JSONArray()
             val all = ArrayList<Triple<String, String, Int>>()
+            val samples = ArrayList<String>()
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONArray(i)
+                if (e.optInt(2) == 1 && samples.size < 3) samples += e.getString(0).removePrefix("https://").take(48)
                 val u = fixUrl(e.getString(0))
                 val host = siteOf(u)
                 if (!u.startsWith("http") || host.isEmpty() || host.endsWith("google.com") || host.endsWith("bing.com") || host.endsWith("gstatic.com") ||
@@ -241,7 +243,7 @@ object BookRepo {
             }
             val heads = all.filter { it.third == 1 }
             val chosen = (if (heads.isNotEmpty()) heads else all).distinctBy { it.first }
-            log.append("[$tag: «${o.optString("t").take(25)}» a=${o.optInt("n")} h=${o.optInt("h")} → ${chosen.size}]")
+            log.append("[$tag: «${o.optString("t").take(25)}» a=${o.optInt("n")} h=${o.optInt("h")} → ${chosen.size}${if (chosen.isEmpty() && samples.isNotEmpty()) " ع:" + samples.joinToString(" | ") else ""}]")
             chosen.map { it.first to it.second }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
