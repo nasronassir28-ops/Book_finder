@@ -19,6 +19,8 @@ object WebFetcher {
     @SuppressLint("StaticFieldLeak")
     private var app: Context? = null
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
     fun init(c: Context) { app = c.applicationContext }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -45,7 +47,8 @@ object WebFetcher {
                         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
                     wv.webViewClient = object : WebViewClient() {
                         override fun onPageFinished(v: WebView, u: String?) {
-                            v.postDelayed({
+                            // Handler وليس v.postDelayed: الـ WebView غير مرتبط بنافذة فلا تُنفَّذ مهام post عليه
+                            handler.postDelayed({
                                 if (done) return@postDelayed
                                 v.evaluateJavascript("document.documentElement.outerHTML") { s ->
                                     finish(runCatching { JSONArray("[$s]").getString(0) }.getOrNull())
@@ -56,7 +59,7 @@ object WebFetcher {
                             if (req.isForMainFrame) finish(null)
                         }
                     }
-                    cont.invokeOnCancellation { wv.post { if (!done) { done = true; runCatching { wv.destroy() } } } }
+                    cont.invokeOnCancellation { handler.post { if (!done) { done = true; runCatching { wv.destroy() } } } }
                     wv.loadUrl(url)
                 }
             }
