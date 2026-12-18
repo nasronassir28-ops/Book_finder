@@ -223,6 +223,32 @@ object BookRepo {
 
     private const val SERP_JS = "(function(){var out=[];var as=document.querySelectorAll('a');for(var i=0;i<as.length;i++){var a=as[i];var href=a.href||'';if(href.indexOf('http')!==0)continue;var h=a.querySelector('h3,h2,[role=heading]');var p=a.parentElement;var hh=0;var t='';if(h){hh=1;t=h.innerText;}else if(p&&(p.tagName=='H2'||p.tagName=='H3')){hh=1;t=a.innerText;}else{t=a.innerText||'';}out.push([href,(t||'').trim().substring(0,160),hh]);}var hs=document.querySelectorAll('h3');for(var j=0;j<hs.length;j++){var c=hs[j].closest('a');if(!c){var pa=hs[j].parentElement;for(var k=0;k<3&&pa&&!c;k++){c=pa.querySelector('a[href]');pa=pa.parentElement;}}if(c&&c.href&&c.href.indexOf('http')===0)out.push([c.href,(hs[j].innerText||'').trim().substring(0,160),1]);}return JSON.stringify({t:document.title,n:as.length,h:document.querySelectorAll('h3').length,r:out});})()"
 
+    /** Google بنسخته البسيطة يعطي روابط /goto?url=...: نتبع التحويل لنعرف الوجهة الحقيقية */
+    private suspend fun resolveRedirect(u: String): String? = withContext(Dispatchers.IO) {
+        var cur = u
+        repeat(4) {
+            val c = try { URL(cur).openConnection() as HttpURLConnection } catch (e: Exception) { return@withContext null }
+            try {
+                c.instanceFollowRedirects = false
+                c.connectTimeout = 8_000
+                c.readTimeout = 8_000
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+                val code = c.responseCode
+                val loc = c.getHeaderField("Location")
+                if (code in 300..399 && loc != null) {
+                    cur = fixUrl(java.net.URI(cur).resolve(loc).toString())
+                    if (!siteOf(cur).endsWith("google.com")) return@withContext cur
+                } else {
+                    // قد تكون صفحة وسيطة فيها الرابط
+                    val body = if (code in 200..299) c.inputStream.bufferedReader().use { it.readText().take(20000) } else ""
+                    val m = Regex("""href="(https?://(?!www\.google\.)[^"]+)"""").find(body)
+                    return@withContext m?.groupValues?.get(1)?.replace("&amp;", "&")
+                }
+            } catch (e: Exception) { return@withContext null } finally { c.disconnect() }
+        }
+        null
+    }
+
     private suspend fun fetchParsed(tag: String, url: String, log: StringBuilder): List<Pair<String, String>> {
         return try {
             val raw = WebFetcher.run(url, SERP_JS, 2500, 25_000, desktop = true)
@@ -230,16 +256,25 @@ object BookRepo {
             val arr = o.optJSONArray("r") ?: JSONArray()
             val all = ArrayList<Triple<String, String, Int>>()
             val samples = ArrayList<String>()
+            val gotos = ArrayList<Triple<String, String, Int>>()
             for (i in 0 until arr.length()) {
                 val e = arr.getJSONArray(i)
                 if (e.optInt(2) == 1 && samples.size < 3) samples += e.getString(0).removePrefix("https://").take(48)
                 val u = fixUrl(e.getString(0))
                 val host = siteOf(u)
-                if (!u.startsWith("http") || host.isEmpty() || host.endsWith("google.com") || host.endsWith("bing.com") || host.endsWith("gstatic.com") ||
-                    host.endsWith("googleusercontent.com") || host.endsWith("microsoft.com") || host.endsWith("youtube.com") || host.endsWith("duckduckgo.com")) continue
                 val t = e.getString(1).trim()
-                if (t.length < 4) continue
+                if (t.length < 4 || !u.startsWith("http") || host.isEmpty()) continue
+                if (host.endsWith("google.com") && u.contains("/goto?") && e.optInt(2) == 1) { gotos += Triple(u, t, 1); continue }
+                if (host.endsWith("google.com") || host.endsWith("bing.com") || host.endsWith("gstatic.com") ||
+                    host.endsWith("googleusercontent.com") || host.endsWith("microsoft.com") || host.endsWith("youtube.com") || host.endsWith("duckduckgo.com")) continue
                 all += Triple(u, t, e.optInt(2))
+            }
+            if (gotos.isNotEmpty()) {
+                val resolved = coroutineScope {
+                    gotos.distinctBy { it.first }.take(15).map { g -> async { resolveRedirect(g.first)?.let { Triple(it, g.second, 1) } } }.awaitAll().filterNotNull()
+                }
+                all += resolved
+                log.append("[goto: ${gotos.size}→${resolved.size}]")
             }
             val heads = all.filter { it.third == 1 }
             val chosen = (if (heads.isNotEmpty()) heads else all).distinctBy { it.first }
