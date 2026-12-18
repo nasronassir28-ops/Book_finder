@@ -102,11 +102,21 @@ fun BookScreen(vm: SearchViewModel) {
                     ) { Text("إلغاء", fontWeight = FontWeight.Bold) }
                     else Button(
                         onClick = ::go,
-                        enabled = vm.query.isNotBlank(),
+                        enabled = vm.query.isNotBlank() || vm.author.isNotBlank(),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.height(56.dp),
                     ) { Text("بحث", fontWeight = FontWeight.Bold) }
                 }
+                OutlinedTextField(
+                    value = vm.author,
+                    onValueChange = { vm.author = it },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    placeholder = { Text("اسم المؤلف (اختياري، يرفع دقة البحث)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { go() }),
+                )
                 FlowRow(
                     Modifier.padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

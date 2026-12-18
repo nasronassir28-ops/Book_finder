@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 
 class SearchViewModel : ViewModel() {
     var query by mutableStateOf("")
+    var author by mutableStateOf("")
     var lang by mutableStateOf(Lang.AR)
     var sources by mutableStateOf(Source.entries.toSet())
     var loading by mutableStateOf(false)
@@ -48,7 +49,8 @@ class SearchViewModel : ViewModel() {
     }
 
     fun search() {
-        val q = query.trim()
+        val q = query.trim().ifEmpty { author.trim() }
+        val au = if (query.isBlank()) "" else author.trim()
         if (q.isEmpty()) return
         if (sources.isEmpty()) {
             status = Status("اختر مصدراً واحداً على الأقل.", true)
@@ -72,7 +74,7 @@ class SearchViewModel : ViewModel() {
                     picked.forEach { s ->
                         launch {
                             val r = try {
-                                Result.success(BookRepo.search(s, attempt, l))
+                                Result.success(BookRepo.search(s, attempt, l, au))
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {

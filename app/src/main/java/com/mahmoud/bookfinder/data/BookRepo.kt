@@ -400,20 +400,31 @@ object BookRepo {
     private val cache = java.util.concurrent.ConcurrentHashMap<String, List<Book>>()
 
     /** نقطة الدخول الموحّدة: مخزن مؤقت + تصفية + ترتيب بالأقرب */
-    suspend fun search(s: Source, q: String, l: Lang): List<Book> {
-        val key = "${s.name}|${l.name}|${norm(q)}"
+    suspend fun search(s: Source, q: String, l: Lang, author: String = ""): List<Book> {
+        val a = author.trim()
+        val key = "${s.name}|${l.name}|${norm(q)}|${norm(a)}"
         cache[key]?.let { return it }
         withContext(Dispatchers.IO) { Store.getBooks(key) }?.let { if (it.isNotEmpty()) { cache[key] = it; return it } }
+        val qa = if (a.isEmpty()) q else "$q $a"
         val raw = when (s) {
-            Source.ARCHIVE -> archive(q, l)
-            Source.GUTENBERG -> gutenberg(q, l)
-            Source.GOOGLE -> google(q, l)
-            Source.ARABIC -> arabic(q)
-            Source.WEB -> web(q)
-            Source.OAPEN -> oapen(q)
-            Source.OPEN -> openLibs(q)
+            Source.ARCHIVE -> archive(q, l, a)
+            Source.GUTENBERG -> gutenberg(qa, l)
+            Source.GOOGLE -> google(if (a.isEmpty()) q else "$q inauthor:\"$a\"", l)
+            Source.ARABIC -> arabic(qa)
+            Source.WEB -> web(qa)
+            Source.OAPEN -> oapen(qa)
+            Source.OPEN -> openLibs(qa)
         }
-        val r = relevant(q, raw)
+        var r = relevant(q, raw)
+        if (a.isNotEmpty()) {
+            val at = norm(a).split(" ").filter { it.isNotEmpty() }.map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
+            fun ah(b: Book): Int { val h = norm(b.title + " " + b.author); return at.count { h.contains(it) } }
+            if (s == Source.ARCHIVE || s == Source.GUTENBERG || s == Source.GOOGLE) {
+                val m = r.filter { ah(it) > 0 }
+                if (m.isNotEmpty()) r = m
+            }
+            r = r.sortedByDescending { ah(it) }
+        }
         if (r.isNotEmpty()) {
             cache[key] = r
             withContext(Dispatchers.IO) { Store.putBooks(key, r) }
@@ -455,7 +466,7 @@ object BookRepo {
     private val stopWords = setOf("كتاب", "الكتاب", "رواية", "تحميل", "كتب", "pdf", "book", "books", "download", "livre", "télécharger")
 
     /** يجمع نتائج عدة صيغ بحث (من الأدق إلى الأوسع) بلا تكرار، ثم Open Library إن كانت النتائج قليلة */
-    suspend fun archive(q: String, lang: Lang): List<Book> {
+    suspend fun archive(q: String, lang: Lang, author: String = ""): List<Book> {
         val t = q.replace(Regex("[\"()\\[\\]:/\\\\]"), " ").replace(Regex("\\s+"), " ").trim()
         if (t.isEmpty()) return emptyList()
         val toks = t.split(" ").filter { it.isNotEmpty() }
@@ -468,6 +479,11 @@ object BookRepo {
         fun anyWords(x: String) = "(title:($x) OR creator:($x) OR subject:($x) OR description:($x))"
 
         val queries = ArrayList<String>()
+        val au = author.replace(Regex("[\"()\\[\\]:/\\\\]"), " ").trim()
+        if (au.isNotEmpty()) {
+            queries += "(title:(\"${core}\")) AND (creator:($au)) AND $base$langQ"
+            queries += "(title:($core) AND creator:($au)) AND $base"
+        }
         queries += "${strict(t)} AND $base$langQ"
         if (core != t) queries += "${strict(core)} AND $base$langQ"
         queries += "${allWords(coreToks)} AND $base$langQ"
