@@ -174,8 +174,8 @@ object BookRepo {
         val i = u.indexOf("uddg=")
         if (i >= 0) u = java.net.URLDecoder.decode(u.substring(i + 5).substringBefore("&"), "UTF-8")
         if (u.startsWith("//")) u = "https:$u"
-        if (u.startsWith("/url?")) {
-            Regex("[?&]q=([^&]+)").find(u)?.let { u = java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
+        if (u.startsWith("/url?") || u.contains("google.com/url?")) {
+            Regex("[?&](?:q|url)=(https?[^&]+)").find(u)?.let { u = java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
         }
         if (siteOf(u).endsWith("bing.com") && u.contains("/ck/a")) {
             Regex("[?&]u=a1([^&]+)").find(u)?.let { m ->
