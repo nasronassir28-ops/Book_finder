@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -191,6 +192,50 @@ object BookRepo {
             .filter { it.first.startsWith("http") && it.second.isNotEmpty() && !siteOf(it.first).let { x -> x.endsWith("bing.com") || x.endsWith("google.com") || x.endsWith("duckduckgo.com") } }
             .toList()
 
+    private val anchorRe = Regex("""<a\s[^>]*?href="((?:https?://|/url\?)[^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+    private val h3Re = Regex("""<h3[^>]*>(.*?)</h3>""", RegexOption.DOT_MATCHES_ALL)
+    private val headingRe = Regex("""role="heading"[^>]*>(.*?)</""", RegexOption.DOT_MATCHES_ALL)
+
+    /** محلل عام لصفحات نتائج Google/Bing كما يراها متصفح حقيقي */
+    private fun parseAny(h: String): List<Pair<String, String>> {
+        val best = LinkedHashMap<String, String>()
+        anchorRe.findAll(h).forEach { m ->
+            val u = fixUrl(m.groupValues[1])
+            if (!u.startsWith("http")) return@forEach
+            val host = siteOf(u)
+            if (host.isEmpty() || host.endsWith("google.com") || host.endsWith("bing.com") || host.endsWith("duckduckgo.com") ||
+                host.endsWith("gstatic.com") || host.endsWith("googleusercontent.com") || host.endsWith("microsoft.com") || host.endsWith("youtube.com")) return@forEach
+            val inner = m.groupValues[2]
+            val t = (h3Re.find(inner)?.groupValues?.get(1) ?: headingRe.find(inner)?.groupValues?.get(1))?.let(::clean)
+                ?: clean(inner).take(120)
+            if (t.length < 6) return@forEach
+            val old = best[u]
+            if (old == null || (h3Re.containsMatchIn(inner) && t.length > old.length)) best[u] = t
+        }
+        return best.map { it.key to it.value }
+    }
+
+    private val webMutex = kotlinx.coroutines.sync.Mutex()
+    private val webCache = HashMap<String, List<Pair<String, String>>>()
+
+    /** بحث الويب الأساسي: Google عبر متصفح حقيقي (استعلامان متوازيان) ثم Bing ثم الاتصال البسيط */
+    private suspend fun webAll(q: String): List<Pair<String, String>> = webMutex.withLock {
+        webCache[q]?.let { return@withLock it }
+        val res = ArrayList<Pair<String, String>>()
+        coroutineScope {
+            listOf("$q pdf", q).map { qq ->
+                async { attempt { parseAny(WebFetcher.html("https://www.google.com/search?q=${enc(qq)}&hl=ar&num=20", 1500, 20_000, desktop = true)) } ?: emptyList() }
+            }.awaitAll().forEach { res += it }
+        }
+        if (res.size < 6) attempt { parseAny(WebFetcher.html("https://www.bing.com/search?q=${enc("$q pdf")}&setlang=ar", 1500, 20_000, desktop = true)) }?.let { res += it }
+        if (res.size < 3) res += engineHttp("$q pdf")
+        val out = res.distinctBy { it.first }
+        if (out.isNotEmpty()) webCache[q] = out
+        out
+    }
+
+    private fun isKnown(u: String): Boolean = siteOf(u).let { h -> (arabicSites + openSites).any { h == it || h.endsWith(".$it") } }
+
     /** محركات البحث باتصال سريع: DuckDuckGo ثم Bing */
     private suspend fun engineHttp(query: String): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
@@ -225,17 +270,24 @@ object BookRepo {
         res.distinctBy { it.first }.take(30).map { toBook(it.first, it.second) }
     }
 
-    suspend fun arabic(q: String): List<Book> = siteSearch(q, arabicSites)
+    private fun inSites(u: String, sites: List<String>) = siteOf(u).let { h -> sites.any { x -> h == x || h.endsWith(".$x") } }
 
-    suspend fun openLibs(q: String): List<Book> = siteSearch(q, openSites)
+    suspend fun arabic(q: String): List<Book> = coroutineScope {
+        val a = async { webAll(q).filter { inSites(it.first, arabicSites) }.map { toBook(it.first, it.second) } }
+        val b = async { siteSearch(q, arabicSites) }
+        (a.await() + b.await()).distinctBy { it.key }.take(30)
+    }
 
-    /** ملفات PDF من الويب عموماً (كتب مدرسية وعلمية وأدبية) */
-    suspend fun web(q: String): List<Book> = coroutineScope {
-        val a = async { engineHttp("$q filetype:pdf") }
-        val b = async { engineHttp("تحميل كتاب $q pdf") }
-        var res = (a.await() + b.await())
-        if (res.size < 3) res = res + engineWeb("$q filetype:pdf")
-        res.distinctBy { it.first }.take(25).map { toBook(it.first, it.second) }
+    suspend fun openLibs(q: String): List<Book> = coroutineScope {
+        val a = async { webAll(q).filter { inSites(it.first, openSites) }.map { toBook(it.first, it.second) } }
+        val b = async { siteSearch(q, openSites) }
+        (a.await() + b.await()).distinctBy { it.key }.take(30)
+    }
+
+    /** نتائج الويب العامة (كل المواقع)، المعروف منها كمكتبات أولاً */
+    suspend fun web(q: String): List<Book> {
+        val r = webAll(q)
+        return (r.filter { isKnown(it.first) } + r.filterNot { isKnown(it.first) }).take(40).map { toBook(it.first, it.second) }
     }
 
     /** OAPEN: كتب علمية أكاديمية مفتوحة */
