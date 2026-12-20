@@ -28,7 +28,15 @@ object WebFetcher {
         run(url, "document.documentElement.outerHTML", waitMs, timeoutMs, desktop)
 
     /** يحمّل الصفحة وينفّذ js ويعيد ناتجه نصاً */
+    /** اثنان كحد أقصى معاً: تعدد المتصفحات المخفية يستهلك الذاكرة فيُغلق التطبيق */
+    private val gate = kotlinx.coroutines.sync.Semaphore(2)
+
     suspend fun run(url: String, js: String, waitMs: Long = 1500, timeoutMs: Long = 20_000, desktop: Boolean = false): String {
+        gate.acquire()
+        try { return runOne(url, js, waitMs, timeoutMs, desktop) } finally { gate.release() }
+    }
+
+    private suspend fun runOne(url: String, js: String, waitMs: Long, timeoutMs: Long, desktop: Boolean): String {
         val r = withTimeoutOrNull(timeoutMs) {
             withContext(Dispatchers.Main) {
                 suspendCancellableCoroutine<String?> { cont ->

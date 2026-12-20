@@ -133,6 +133,11 @@ object BookRepo {
         "ar.wikisource.org", "scribd.com", "dzexams.com", "ency-education.com", "ar.wikibooks.org", "al-mostafa.com",
         "archive.org", "mohamedrabeea.com", "dorar.net", "islamweb.net", "al-eman.com", "saaid.net",
         "asjp.cerist.dz", "theses.univ-oran1.dz", "kotob.com", "ar.wikipedia.org",
+        "kotobarabia.com", "almeshkat.net", "alwaraq.net", "arabicebook.com", "marefa.org", "pdfcoffee.com",
+        "dokumen.pub", "epdf.pub", "ebin.pub", "vdocuments.mx", "academia.edu", "alloschool.com", "tifawt.com",
+        "ebook.univeyes.com", "mawdoo3.com", "diwanalarab.com", "ketabonline.com", "books.google.com", "download.pdfdrive.com",
+        "pdfdrive.com", "kutubonline.com", "elkutub.com", "maktabatk.com", "ahlalhdeeth.com", "feqhweb.com", "tafsir.net",
+        "almaktaba.org", "al-mawsua.com", "noor-book.net", "e-kutub.com", "bookspdf4free.com", "arabicpdf.net",
     )
 
     /** مكتبات عالمية مفتوحة وقانونية (إنجليزية وفرنسية وغيرها) */
@@ -143,6 +148,10 @@ object BookRepo {
         "core.ac.uk", "arxiv.org", "gutenberg.net.au", "authorama.com", "bartleby.com", "readanybook.com", "bookrix.com",
         "onlinebooks.library.upenn.edu", "europeana.eu", "zenodo.org", "textbookequity.org", "oercommons.org", "open.umn.edu",
         "saylor.org", "cervantesvirtual.com", "ebooks-bnr.com", "projectgutenberg.ca", "ebooksgratuits.com", "bibebook.com", "gallica.bnf.fr", "bibliotheque-numerique.tv5monde.com",
+        "archive.org", "obooko.com", "bookyards.com", "freeditorial.com", "smashwords.com", "sacred-texts.com", "ccel.org",
+        "marxists.org", "mises.org", "globalgrey.co.uk", "ebooks.adelaide.edu.au", "digital.library.upenn.edu",
+        "bouquineux.com", "livres-gratuits.net", "pdfdrive.com", "dokumen.pub", "epdf.pub", "ebin.pub", "pdfcoffee.com",
+        "vdocuments.mx", "academia.edu", "memoireonline.com", "e-library.ru",
     )
 
     private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
@@ -294,7 +303,8 @@ object BookRepo {
         val log = StringBuilder()
         val res = ArrayList<Pair<String, String>>()
         coroutineScope {
-            listOf("$q filetype:pdf", "$q pdf", q).mapIndexed { i, qq ->
+            val ar = q.any { it in '\u0600'..'\u06FF' }
+            listOf("\"$q\" filetype:pdf", if (ar) "تحميل كتاب $q pdf" else "$q pdf free download", "$q pdf").mapIndexed { i, qq ->
                 async { fetchParsed("g${i + 1}", "https://www.google.com/search?q=${enc(qq)}&hl=ar&num=20", log) }
             }.awaitAll().forEach { res += it }
         }
@@ -338,33 +348,93 @@ object BookRepo {
     }
 
     /** بحث مقيّد بقائمة مواقع، بمجموعات متوازية ثم متصفح مخفي إن لم يظهر شيء */
-    private suspend fun siteSearch(q: String, sites: List<String>): List<Book> = coroutineScope {
+    private suspend fun siteSearch(q: String, sites: List<String>): List<Pair<String, String>> = coroutineScope {
         val groups = sites.chunked(9)
         val http = groups.map { g -> async { engineHttp("$q (" + g.joinToString(" OR ") { "site:$it" } + ")") } }.awaitAll().flatten()
         fun keep(l: List<Pair<String, String>>) = l.filter { (u, _) -> siteOf(u).let { h -> sites.any { h == it || h.endsWith(".$it") } } }
         var res = keep(http)
         if (res.size < 3) res = res + keep(engineWeb("$q (" + sites.take(8).joinToString(" OR ") { "site:$it" } + ")"))
-        res.distinctBy { it.first }.take(30).map { toBook(it.first, it.second) }
+        res.distinctBy { it.first }.take(30)
     }
 
     private fun inSites(u: String, sites: List<String>) = siteOf(u).let { h -> sites.any { x -> h == x || h.endsWith(".$x") } }
 
-    suspend fun arabic(q: String): List<Book> = coroutineScope {
-        val a = async { webAll(q).filter { inSites(it.first, arabicSites) }.map { toBook(it.first, it.second) } }
+    suspend fun arabic(q: String, match: String = q): List<Book> = coroutineScope {
+        val a = async { webAll(q).filter { inSites(it.first, arabicSites) } }
         val b = async { siteSearch(q, arabicSites) }
-        (a.await() + b.await()).distinctBy { it.key }.take(30)
+        directBooks(match, (a.await() + b.await()).distinctBy { it.first }, 14)
     }
 
-    suspend fun openLibs(q: String): List<Book> = coroutineScope {
-        val a = async { webAll(q).filter { inSites(it.first, openSites) }.map { toBook(it.first, it.second) } }
+    suspend fun openLibs(q: String, match: String = q): List<Book> = coroutineScope {
+        val a = async { webAll(q).filter { inSites(it.first, openSites) } }
         val b = async { siteSearch(q, openSites) }
-        (a.await() + b.await()).distinctBy { it.key }.take(30)
+        directBooks(match, (a.await() + b.await()).distinctBy { it.first }, 14)
     }
 
     /** نتائج الويب العامة (كل المواقع)، المعروف منها كمكتبات أولاً */
-    suspend fun web(q: String): List<Book> {
+    suspend fun web(q: String, match: String = q): List<Book> {
         val r = webAll(q)
-        return (r.filter { isKnown(it.first) } + r.filterNot { isKnown(it.first) }).take(40).map { toBook(it.first, it.second) }
+        return directBooks(match, r.filter { isKnown(it.first) } + r.filterNot { isKnown(it.first) }, 16)
+    }
+
+    // ---------- روابط تحميل مباشرة فقط، ومطابقة للكتاب المطلوب ----------
+    private fun fileName(u: String): String {
+        val last = u.substringBefore('?').substringBefore('#').substringAfterLast('/')
+        val dec = runCatching { java.net.URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
+        return norm(dec.replace(Regex("\\.(pdf|epub|mobi)$", RegexOption.IGNORE_CASE), "").replace(Regex("[-_.+]"), " "))
+    }
+
+    /** من ملفات الصفحة نُبقي ما يطابق اسمه الكتاب المطلوب؛ وإن لم يطابق اسم أي ملف فالملف الرئيسي للصفحة إن كانت الصفحة مطابقة */
+    private fun filterFiles(files: List<Pair<String, String>>, core: List<String>, pageMatches: Boolean): List<Pair<String, String>> {
+        if (files.isEmpty()) return files
+        val sc = files.map { (u, _) -> val n = fileName(u); core.count { has(n, it) } }
+        val max = sc.max()
+        return when {
+            max > 0 && max * 2 >= core.size -> files.filterIndexed { i, _ -> sc[i] == max }.take(3)
+            pageMatches -> files.take(1)
+            else -> emptyList()
+        }
+    }
+
+    private suspend fun resolveToBook(u: String, title: String, core: List<String>): Book? {
+        val isFile = fileExt.containsMatchIn(u.lowercase(Locale.ROOT).substringBefore('#'))
+        val tn = norm(title + " " + fileName(u))
+        // الصفحة أو الملف لا يطابق الطلب: لا نأخذ منه شيئاً (يمنع تحميل كتب أخرى)
+        if (core.count { has(tn, it) } * 4 < core.size * 3) return null
+        val files: List<Pair<String, String>> = if (isFile) {
+            listOfNotNull(checkFile(u))
+        } else {
+            val cached = withContext(Dispatchers.IO) { Store.getFiles("raw:$u") }
+            val raw = if (cached != null) cached.map { it.url to it.size } else {
+                var ok = findFiles(u, false, 1)
+                if (ok.isEmpty()) ok = findFiles(u, true, 1)
+                if (ok.isNotEmpty()) withContext(Dispatchers.IO) { Store.putFiles("raw:$u", ok.map { DownloadLink("", it.first, size = it.second) }) }
+                ok
+            }
+            filterFiles(raw, core, true)
+        }
+        if (files.isEmpty()) return null
+        val links = files.mapIndexed { i, (fu, size) -> DownloadLink(fileLabel(fu), fu, main = i == 0, size = size) }
+        return Book(key = "web:$u", title = title.ifEmpty { fileName(u) }, author = siteOf(u), cover = null, links = links)
+    }
+
+    /** يحوّل المرشّحين إلى كتب بروابط ملفات موثّقة فقط، الأقرب للطلب أولاً */
+    private suspend fun directBooks(match: String, cands: List<Pair<String, String>>, limit: Int): List<Book> = coroutineScope {
+        val core = coreTokens(match)
+        if (core.isEmpty()) return@coroutineScope emptyList()
+        fun score(p: Pair<String, String>): Int { val h = norm(p.second + " " + fileName(p.first)); return core.count { has(h, it) } }
+        val sem = kotlinx.coroutines.sync.Semaphore(4)
+        val out = cands.distinctBy { it.first }.sortedByDescending(::score).take(limit).map { (u, t) ->
+            async {
+                sem.acquire()
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(35_000) {
+                        try { resolveToBook(u, t, core) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+                    }
+                } finally { sem.release() }
+            }
+        }.awaitAll().filterNotNull()
+        out.distinctBy { it.links.first().url }
     }
 
     // ---------- استخراج رابط الملف المباشر من صفحة كتاب ----------
@@ -499,16 +569,18 @@ object BookRepo {
             Source.ARCHIVE -> archive(q, l, a)
             Source.GUTENBERG -> gutenberg(qa, l)
             Source.GOOGLE -> google(if (a.isEmpty()) q else "$q inauthor:\"$a\"", l)
-            Source.ARABIC -> arabic(qa)
-            Source.WEB -> web(qa)
+            Source.ARABIC -> arabic(qa, q)
+            Source.WEB -> web(qa, q)
             Source.OAPEN -> oapen(qa)
-            Source.OPEN -> openLibs(qa)
+            Source.OPEN -> openLibs(qa, q)
         }
         // نتائج الويب العامة: Google رتّبها بالصلة أصلاً، فلا نصفّيها بصرامة (نكتفي بالترتيب)
-        var r = if (s == Source.WEB) rankOnly(q, raw) else relevant(q, raw)
+        var r = if (s == Source.WEB || s == Source.ARABIC || s == Source.OPEN) rankOnly(q, raw) else relevant(q, raw)
+        // روابط التحميل المباشرة فقط: لا نعرض كتاباً ليس له إلا صفحة
+        if (s != Source.ARCHIVE) r = r.filter { b -> b.archiveId != null || b.links.any { !it.page } }
         if (a.isNotEmpty()) {
             val at = norm(a).split(" ").filter { it.isNotEmpty() }.map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
-            fun ah(b: Book): Int { val h = norm(b.title + " " + b.author); return at.count { h.contains(it) } }
+            fun ah(b: Book): Int { val h = norm(b.title + " " + b.author); return at.count { has(h, it) } }
             if (s == Source.ARCHIVE || s == Source.GUTENBERG || s == Source.GOOGLE) {
                 val m = r.filter { ah(it) > 0 }
                 if (m.isNotEmpty()) r = m
@@ -531,8 +603,32 @@ object BookRepo {
 
     private fun norm(x: String): String = x.lowercase(Locale.ROOT)
         .replace(Regex("[\\u064B-\\u065F\\u0640]"), "")
-        .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه')
+        .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه').replace('ؤ', 'و').replace('ئ', 'ي')
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    /** هل الفرق بين الكلمتين حرف واحد على الأكثر؟ (تسامح مع أخطاء الإملاء) */
+    private fun lev1(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (Math.abs(a.length - b.length) > 1) return false
+        var i = 0; var j = 0; var diff = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] == b[j]) { i++; j++ } else {
+                if (++diff > 1) return false
+                when { a.length > b.length -> i++; a.length < b.length -> j++; else -> { i++; j++ } }
+            }
+        }
+        return diff + (a.length - i) + (b.length - j) <= 1
+    }
+
+    /** الكلمة موجودة في النص كما هي، أو بفرق حرف واحد (للكلمات الطويلة) */
+    private fun has(h: String, t: String): Boolean = h.contains(t) || (t.length >= 5 && h.split(' ').any { lev1(it, t) })
+
+    /** كلمات الطلب الجوهرية: بلا الكلمات العامة ولا «ال» التعريف */
+    private fun coreTokens(q: String): List<String> {
+        val sw = stopWords.map(::norm).toSet()
+        val toks = norm(q).split(" ").filter { it.isNotEmpty() }
+        return toks.filter { it !in sw }.ifEmpty { toks }.map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
+    }
 
     /** ترتيب فقط بلا حذف: الأقرب للكلمات أولاً */
     fun rankOnly(q: String, books: List<Book>): List<Book> {
@@ -541,7 +637,7 @@ object BookRepo {
         if (core.isEmpty()) return books
         fun hits(b: Book): Int {
             val h = norm(b.title + " " + b.author)
-            return core.count { h.contains(it) } * 10 + (if (b.links.firstOrNull()?.page == false) 3 else 0)
+            return core.count { has(h, it) } * 10 + (if (b.links.firstOrNull()?.page == false) 3 else 0)
         }
         return books.sortedByDescending { hits(it) }
     }
@@ -554,7 +650,7 @@ object BookRepo {
             .map { if (it.startsWith("ال") && it.length > 4) it.substring(2) else it }
         if (core.isEmpty()) return books
         val phrase = core.joinToString(" ")
-        fun hits(b: Book): Int { val h = norm(b.title + " " + b.author); return core.count { h.contains(it) } }
+        fun hits(b: Book): Int { val h = norm(b.title + " " + b.author); return core.count { has(h, it) } }
         fun score(b: Book): Int {
             val t = norm(b.title)
             return hits(b) * 10 + (if (t.contains(phrase)) 20 else 0) + (if (t.removePrefix("ال") == phrase) 40 else 0)

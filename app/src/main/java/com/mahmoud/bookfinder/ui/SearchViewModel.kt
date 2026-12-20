@@ -36,6 +36,28 @@ class SearchViewModel : ViewModel() {
 
     private var job: Job? = null
 
+    /** سبب إغلاق التطبيق المفاجئ في المرة السابقة (إن وُجد) */
+    var crashNote by mutableStateOf<String?>(null)
+
+    init {
+        // نستعيد آخر بحث بعد إغلاق التطبيق؛ النتائج تأتي من المخزن فتظهر فوراً
+        runCatching {
+            com.mahmoud.bookfinder.data.Store.loadLast()?.let { o ->
+                val q = o.optString("q")
+                if (q.isNotBlank() || o.optString("a").isNotBlank()) {
+                    query = q
+                    author = o.optString("a")
+                    lang = Lang.entries.firstOrNull { it.name == o.optString("l") } ?: Lang.AR
+                    val arr = o.optJSONArray("s")
+                    val names = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }
+                    val picked = Source.entries.filter { it.name in names }.toSet()
+                    if (picked.isNotEmpty()) sources = picked
+                    search()
+                }
+            }
+        }
+    }
+
     fun toggleSource(s: Source) {
         sources = if (s in sources) sources - s else sources + s
     }
@@ -56,6 +78,7 @@ class SearchViewModel : ViewModel() {
             status = Status("اختر مصدراً واحداً على الأقل.", true)
             return
         }
+        com.mahmoud.bookfinder.data.Store.saveLast(query.trim(), author.trim(), lang.name, sources.map { it.name })
         job?.cancel()
         files.clear()
         sections = emptyList()

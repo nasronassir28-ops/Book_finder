@@ -24,6 +24,20 @@ class MainActivity : ComponentActivity() {
         com.mahmoud.bookfinder.data.WebFetcher.init(this)
         com.mahmoud.bookfinder.data.Store.init(this)
 
+        // نسجّل سبب أي إغلاق مفاجئ ونعرضه في المرة التالية لنعرف السبب
+        val crashFile = java.io.File(filesDir, "crash.txt")
+        runCatching {
+            if (crashFile.exists()) {
+                vm.crashNote = crashFile.readText().lineSequence().firstOrNull { it.isNotBlank() }?.take(200)
+                crashFile.delete()
+            }
+        }
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { crashFile.writeText(e.toString() + "\n" + e.stackTraceToString().take(1500)) }
+            prev?.uncaughtException(t, e)
+        }
+
         // أندرويد 9 وما دون يحتاج إذن الكتابة للتحميل إلى مجلد التنزيلات
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)

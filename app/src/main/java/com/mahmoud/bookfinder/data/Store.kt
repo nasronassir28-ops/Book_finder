@@ -19,7 +19,7 @@ object Store {
     @Synchronized
     fun init(c: Context) {
         if (file != null) return
-        val f = File(c.filesDir, "cache_v1.json")
+        val f = File(c.filesDir, "cache_v2.json")
         file = f
         runCatching {
             if (!f.exists()) return@runCatching
@@ -47,6 +47,19 @@ object Store {
                 }
             }
         }
+    }
+
+    private var lastFile: File? = null
+
+    /** آخر طلب بحث، ليُستعاد عند فتح التطبيق بعد إغلاقه */
+    fun saveLast(q: String, author: String, lang: String, sources: List<String>) {
+        val f = lastFile ?: File(file?.parentFile ?: return, "last_search.json").also { lastFile = it }
+        runCatching { f.writeText(JSONObject().put("q", q).put("a", author).put("l", lang).put("s", JSONArray(sources)).toString()) }
+    }
+
+    fun loadLast(): JSONObject? {
+        val f = lastFile ?: File(file?.parentFile ?: return null, "last_search.json").also { lastFile = it }
+        return runCatching { if (f.exists()) JSONObject(f.readText()) else null }.getOrNull()
     }
 
     @Synchronized fun getBooks(k: String): List<Book>? = books[k]

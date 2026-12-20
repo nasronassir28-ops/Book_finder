@@ -131,6 +131,13 @@ fun BookScreen(vm: SearchViewModel) {
                     }
                 }
                 if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 14.dp))
+                vm.crashNote?.let {
+                    Text(
+                        "تنبيه: أُغلق التطبيق سابقاً بسبب: $it",
+                        color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
                 vm.status?.let {
                     Text(
                         it.text,
@@ -221,14 +228,10 @@ private fun BookRow(
                 }
                 FilesState.Failed -> FilledTonalButton(onClick = onRetry) { Text("تعذر الجلب. أعد المحاولة") }
                 is FilesState.Ready -> if (filesState.links.isEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            "لا يوجد ملف مباشر لهذا الكتاب.", fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                        )
-                        FilledTonalButton(onClick = onOpenPage) { Text("صفحة الكتاب") }
-                    }
+                    Text(
+                        "لا يوجد ملف تحميل مباشر لهذا الكتاب.", fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     LinkButtons(filesState.links, onDownload, withSize = true)
                 }
@@ -241,7 +244,7 @@ private fun BookRow(
 @Composable
 private fun LinkButtons(links: List<DownloadLink>, onDownload: (DownloadLink) -> Unit, withSize: Boolean) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        links.forEach { l ->
+        links.filter { !it.page }.forEach { l ->
             val text = if (l.page) l.label else if (withSize) "تحميل ${l.label}" + if (l.size.isNotEmpty()) " ${l.size}" else "" else l.label
             if (l.main) Button(
                 onClick = { onDownload(l) }, shape = RoundedCornerShape(8.dp),
