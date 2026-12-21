@@ -61,14 +61,14 @@ fun SettingsScreen(onClose: () -> Unit) {
                             1 to tr("فاتح", "Light", "Clair"),
                             2 to tr("داكن", "Dark", "Sombre"),
                         ).forEach { (v, label) ->
-                            FilterChip(selected = Prefs.theme == v, onClick = { Prefs.setTheme(v) }, label = { Text(label) })
+                            FilterChip(selected = Prefs.theme == v, onClick = { Prefs.updateTheme(v) }, label = { Text(label) })
                         }
                     }
                 }
                 SettingsCard(tr("لغة التطبيق", "App language", "Langue de l'application")) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("ar" to "العربية", "en" to "English", "fr" to "Français").forEach { (v, label) ->
-                            FilterChip(selected = Prefs.lang == v, onClick = { Prefs.setLang(v) }, label = { Text(label) })
+                            FilterChip(selected = Prefs.lang == v, onClick = { Prefs.updateLang(v) }, label = { Text(label) })
                         }
                     }
                 }
@@ -79,7 +79,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                             1 to tr("ليلي", "Night", "Nuit"),
                             2 to tr("ورقي", "Sepia", "Sépia"),
                         ).forEach { (v, label) ->
-                            FilterChip(selected = Prefs.readerMode == v, onClick = { Prefs.setReaderMode(v) }, label = { Text(label) })
+                            FilterChip(selected = Prefs.readerMode == v, onClick = { Prefs.updateReaderMode(v) }, label = { Text(label) })
                         }
                     }
                     Text(

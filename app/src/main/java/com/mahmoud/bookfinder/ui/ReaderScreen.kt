@@ -227,11 +227,11 @@ private fun ReaderContent(book: PdfBook, id: String, title: String, onClose: () 
                                 1 to tr("ليلي", "Night", "Nuit"),
                                 2 to tr("ورقي", "Sepia", "Sépia"),
                             ).forEach { (m, label) ->
-                                FilterChip(selected = Prefs.readerMode == m, onClick = { Prefs.setReaderMode(m) }, label = { Text(label) })
+                                FilterChip(selected = Prefs.readerMode == m, onClick = { Prefs.updateReaderMode(m) }, label = { Text(label) })
                             }
                         }
                         Text(tr("تعتيم الشاشة", "Dimming", "Luminosité"), color = onBar.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-                        Slider(value = Prefs.dim, onValueChange = { Prefs.setDim(it) }, valueRange = 0f..0.6f)
+                        Slider(value = Prefs.dim, onValueChange = { Prefs.updateDim(it) }, valueRange = 0f..0.6f)
                     }
                 }
             }

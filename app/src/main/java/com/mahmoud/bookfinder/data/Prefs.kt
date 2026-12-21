@@ -47,10 +47,10 @@ object Prefs {
         lastUrl = s.getString("last_url", "") ?: ""
     }
 
-    fun setTheme(v: Int) { theme = v; sp?.edit()?.putInt("theme", v)?.apply() }
-    fun setLang(v: String) { lang = v; sp?.edit()?.putString("lang", v)?.apply() }
-    fun setReaderMode(v: Int) { readerMode = v; sp?.edit()?.putInt("rmode", v)?.apply() }
-    fun setDim(v: Float) { dim = v; sp?.edit()?.putFloat("dim", v)?.apply() }
+    fun updateTheme(v: Int) { theme = v; sp?.edit()?.putInt("theme", v)?.apply() }
+    fun updateLang(v: String) { lang = v; sp?.edit()?.putString("lang", v)?.apply() }
+    fun updateReaderMode(v: Int) { readerMode = v; sp?.edit()?.putInt("rmode", v)?.apply() }
+    fun updateDim(v: Float) { dim = v; sp?.edit()?.putFloat("dim", v)?.apply() }
 
     fun idOf(url: String): String =
         MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
