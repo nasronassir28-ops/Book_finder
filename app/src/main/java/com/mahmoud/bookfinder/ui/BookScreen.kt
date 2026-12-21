@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -52,6 +53,7 @@ import com.mahmoud.bookfinder.data.Book
 import com.mahmoud.bookfinder.data.DownloadLink
 import com.mahmoud.bookfinder.data.Downloader
 import com.mahmoud.bookfinder.data.FilesState
+import kotlinx.coroutines.launch
 import com.mahmoud.bookfinder.data.Lang
 import com.mahmoud.bookfinder.data.Source
 
@@ -186,6 +188,21 @@ fun BookScreen(vm: SearchViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 32.dp),
                 )
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                TextButton(
+                    enabled = !com.mahmoud.bookfinder.update.Updater.checking,
+                    onClick = {
+                        scope.launch {
+                            val found = com.mahmoud.bookfinder.update.Updater.manualCheck(context)
+                            if (!found) android.widget.Toast.makeText(context, "أنت على آخر إصدار", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                ) {
+                    Text(
+                        if (com.mahmoud.bookfinder.update.Updater.checking) "جارٍ الفحص…"
+                        else "الإصدار ${com.mahmoud.bookfinder.update.Updater.currentName(context)} — تحقق من التحديث",
+                    )
+                }
             }
         }
     }

@@ -47,7 +47,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            BookTheme { BookScreen(vm) }
+            BookTheme {
+                BookScreen(vm)
+                com.mahmoud.bookfinder.ui.UpdateHost()
+            }
         }
     }
 }

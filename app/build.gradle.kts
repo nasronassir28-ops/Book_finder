@@ -12,8 +12,9 @@ android {
         applicationId = "com.mahmoud.bookfinder"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0-native"
+        val build = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 2
+        versionCode = build
+        versionName = "2.$build"
     }
 
     // مفتاح ثابت داخل المشروع حتى تُثبَّت كل نسخة جديدة فوق السابقة دون حذف
