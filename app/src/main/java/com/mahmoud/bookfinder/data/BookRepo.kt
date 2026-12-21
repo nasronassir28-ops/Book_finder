@@ -23,7 +23,7 @@ object BookRepo {
 
     private suspend fun getJson(url: String): String = withContext(Dispatchers.IO) {
         var last: IOException? = null
-        for (attempt in 1..2) {
+        for (attempt in 1..3) {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
                 c.connectTimeout = 15_000
@@ -40,7 +40,7 @@ object BookRepo {
             } finally {
                 c.disconnect()
             }
-            kotlinx.coroutines.delay(800)
+            kotlinx.coroutines.delay(if (last?.message?.contains("429") == true) 2500L * attempt else 800L)
         }
         throw last ?: IOException("فشل الاتصال")
     }

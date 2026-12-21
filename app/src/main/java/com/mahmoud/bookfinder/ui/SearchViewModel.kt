@@ -130,13 +130,20 @@ class SearchViewModel : ViewModel() {
                     val msg = when (ex) {
                         is java.net.UnknownHostException, is java.net.ConnectException -> "لا يوجد اتصال بالإنترنت"
                         is java.net.SocketTimeoutException -> "انتهت مهلة الاتصال"
-                        else -> ex?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+                        else -> {
+                            val m = ex?.let { it.message ?: it.javaClass.simpleName }.orEmpty()
+                            when {
+                                "429" in m -> "الخدمة مشغولة مؤقتاً، أعد المحاولة بعد قليل"
+                                "abort" in m || "reset" in m || "EOF" in m -> "انقطع الاتصال"
+                                else -> m
+                            }
+                        }
                     }
                     if (!s.optional) { failed += s.label + " (" + msg + ")"; mandatoryFailed++ }
                     if (firstErr.isEmpty()) firstErr = msg
                 } else total += books.size
             }
-            val diag = if (Source.WEB in picked || Source.ARABIC in picked) " [تشخيص الويب: ${BookRepo.webTrace}]" else ""
+            val diag = ""
             val mandatory = picked.count { !it.optional }
             status = when {
                 total == 0 && mandatory > 0 && mandatoryFailed == mandatory ->
