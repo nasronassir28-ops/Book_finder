@@ -27,15 +27,19 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Build APK
-        run: gradle assembleDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
+        run: gradle assembleFullDebug assemblePlayDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk BookFinder.apk
+        run: |
+          cp app/build/outputs/apk/full/debug/*.apk BookFinder.apk
+          cp app/build/outputs/apk/play/debug/*.apk BookFinder-Play.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: BookFinder-apk
-          path: BookFinder.apk
+          path: |
+            BookFinder.apk
+            BookFinder-Play.apk
 
       - name: Publish to Releases
         env:

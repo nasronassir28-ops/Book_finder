@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 /** نافذة «يتوفر تحديث» + الفحص التلقائي عند فتح التطبيق */
 @Composable
 fun UpdateHost() {
+    if (!com.mahmoud.bookfinder.BuildConfig.FULL) return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { Updater.autoCheck(ctx) }

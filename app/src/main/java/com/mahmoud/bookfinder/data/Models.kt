@@ -7,7 +7,14 @@ enum class Source(val label: String, val optional: Boolean = false) {
     ARABIC("مكتبات عربية ومدرسية", optional = true),
     WEB("ملفات PDF من الويب", optional = true),
     OAPEN("كتب علمية مفتوحة", optional = true),
-    OPEN("مكتبات عالمية مفتوحة", optional = true),
+    OPEN("مكتبات عالمية مفتوحة", optional = true);
+
+    companion object {
+        /** نسخة Google Play: مصادر قانونية فقط. النسخة الكاملة: كل المصادر */
+        val available: List<Source> =
+            if (com.mahmoud.bookfinder.BuildConfig.FULL) entries.toList()
+            else listOf(ARCHIVE, GUTENBERG, GOOGLE, OAPEN)
+    }
 }
 
 /** رموز اللغة لكل مصدر (نفس جدول LANG في نسخة الويب) */

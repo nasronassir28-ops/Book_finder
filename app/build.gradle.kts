@@ -17,6 +17,12 @@ android {
         versionName = "2.$build"
     }
 
+    flavorDimensions += "dist"
+    productFlavors {
+        create("full") { dimension = "dist"; buildConfigField("boolean", "FULL", "true") }
+        create("play") { dimension = "dist"; buildConfigField("boolean", "FULL", "false") }
+    }
+
     // مفتاح ثابت داخل المشروع حتى تُثبَّت كل نسخة جديدة فوق السابقة دون حذف
     signingConfigs {
         getByName("debug") {
@@ -39,7 +45,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {

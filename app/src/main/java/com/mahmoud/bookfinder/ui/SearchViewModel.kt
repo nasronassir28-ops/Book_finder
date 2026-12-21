@@ -23,7 +23,7 @@ class SearchViewModel : ViewModel() {
     var query by mutableStateOf("")
     var author by mutableStateOf("")
     var lang by mutableStateOf(Lang.AR)
-    var sources by mutableStateOf(Source.entries.toSet())
+    var sources by mutableStateOf(Source.available.toSet())
     var loading by mutableStateOf(false)
         private set
     var status by mutableStateOf<Status?>(null)
@@ -50,7 +50,7 @@ class SearchViewModel : ViewModel() {
                     lang = Lang.entries.firstOrNull { it.name == o.optString("l") } ?: Lang.AR
                     val arr = o.optJSONArray("s")
                     val names = (0 until (arr?.length() ?: 0)).map { arr!!.getString(it) }
-                    val picked = Source.entries.filter { it.name in names }.toSet()
+                    val picked = Source.available.filter { it.name in names }.toSet()
                     if (picked.isNotEmpty()) sources = picked
                     search()
                 }
@@ -85,7 +85,7 @@ class SearchViewModel : ViewModel() {
         loading = true
         status = Status("جارٍ البحث...")
 
-        val picked = Source.entries.filter { it in sources }
+        val picked = Source.available.filter { it in sources }
         val l = lang
         job = viewModelScope.launch {
             var attempt = q

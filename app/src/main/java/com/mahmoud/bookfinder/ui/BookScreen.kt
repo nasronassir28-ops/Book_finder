@@ -128,7 +128,7 @@ fun BookScreen(vm: SearchViewModel) {
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Source.entries.forEach { s ->
+                    Source.available.forEach { s ->
                         FilterChip(selected = s in vm.sources, onClick = { vm.toggleSource(s) }, label = { Text(s.label) })
                     }
                 }
@@ -189,7 +189,7 @@ fun BookScreen(vm: SearchViewModel) {
                     modifier = Modifier.padding(top = 32.dp),
                 )
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
-                TextButton(
+                if (com.mahmoud.bookfinder.BuildConfig.FULL) TextButton(
                     enabled = !com.mahmoud.bookfinder.update.Updater.checking,
                     onClick = {
                         scope.launch {
