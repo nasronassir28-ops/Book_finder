@@ -12,6 +12,7 @@ fun tr(ar: String, en: String, fr: String): String = when (Prefs.lang) {
 }
 
 fun Source.title(): String = when (this) {
+    Source.SCHOOL -> tr("الكتب المدرسية", "School books", "Manuels scolaires")
     Source.ARCHIVE -> tr("أرشيف الإنترنت", "Internet Archive", "Internet Archive")
     Source.GUTENBERG -> tr("مشروع غوتنبرغ", "Project Gutenberg", "Projet Gutenberg")
     Source.GOOGLE -> tr("كتب جوجل المجانية", "Free Google Books", "Livres Google gratuits")

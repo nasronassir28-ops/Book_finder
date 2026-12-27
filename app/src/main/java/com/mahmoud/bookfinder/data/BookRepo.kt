@@ -560,12 +560,14 @@ object BookRepo {
 
     /** نقطة الدخول الموحّدة: مخزن مؤقت + تصفية + ترتيب بالأقرب */
     suspend fun search(s: Source, q: String, l: Lang, author: String = ""): List<Book> {
+        if (s == Source.SCHOOL) return QueryParser.school(q)?.let { school(it) } ?: emptyList()
         val a = author.trim()
         val key = "${s.name}|${l.name}|${norm(q)}|${norm(a)}"
         cache[key]?.let { return it }
         withContext(Dispatchers.IO) { Store.getBooks(key) }?.let { if (it.isNotEmpty()) { cache[key] = it; return it } }
         val qa = if (a.isEmpty()) q else "$q $a"
         val raw = when (s) {
+            Source.SCHOOL -> emptyList()
             Source.ARCHIVE -> archive(q, l, a)
             Source.GUTENBERG -> gutenberg(qa, l)
             Source.GOOGLE -> google(if (a.isEmpty()) q else "$q inauthor:\"$a\"", l)
@@ -601,7 +603,7 @@ object BookRepo {
         return v.takeIf { it.isNotBlank() && it != q }
     }
 
-    private fun norm(x: String): String = x.lowercase(Locale.ROOT)
+    internal fun norm(x: String): String = x.lowercase(Locale.ROOT)
         .replace(Regex("[\\u064B-\\u065F\\u0640]"), "")
         .replace(Regex("[أإآ]"), "ا").replace('ى', 'ي').replace('ة', 'ه').replace('ؤ', 'و').replace('ئ', 'ي')
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
@@ -793,6 +795,83 @@ object BookRepo {
                 size = if (bytes != null) String.format(Locale.US, "%.1f م.ب", bytes / 1048576.0) else "",
             )
         }
+    }
+
+    // ---------- الكتب المدرسية ----------
+    /** مجموعات كتب مدرسية جزائرية في أرشيف الإنترنت، بمفتاح السنة الابتدائية */
+    private val schoolSets = mapOf(
+        2 to "books-for-the-second-year-of-primary-algerian",
+        4 to "books-for-the-fourth-year-of-primary-algerian",
+    )
+
+    private val foreign = listOf("الصف", "الازهر", "مصر", "سعودي", "عراق", "سوري", "اردن", "مغرب", "يمن", "ليبي")
+
+    private suspend fun schoolSet(year: Int, id: String, q: SchoolQuery): List<Book> {
+        val d = JSONObject(getJson("https://archive.org/metadata/${encPath(id)}"))
+        val files = d.optJSONArray("files") ?: return emptyList()
+        val out = ArrayList<Book>()
+        for (i in 0 until files.length()) {
+            val f = files.getJSONObject(i)
+            val name = f.optString("name")
+            if (!name.endsWith(".pdf", true) || name.endsWith("_text.pdf", true)) continue
+            val title = name.substringAfterLast('/').dropLast(4)
+            val n = norm(title)
+            if (q.subject != null && q.subject.keys.none { n.contains(it) }) continue
+            val bytes = f.optString("size").toLongOrNull()
+            val url = "https://archive.org/download/${encPath(id)}/" + name.split('/').joinToString("/") { encPath(it) }
+            val size = if (bytes != null) String.format(Locale.US, "%.1f م.ب", bytes / 1048576.0) else ""
+            out += Book(
+                key = "school:$id/$name",
+                title = "$title — السنة ${QueryParser.yearNames[year - 1]} ابتدائي",
+                author = "كتاب مدرسي جزائري",
+                cover = null,
+                links = listOf(DownloadLink("PDF", url, main = true, size = size)),
+            )
+        }
+        return out
+    }
+
+    /** بحث في عناوين الأرشيف ثم تصفية صارمة بالطور والسنة والمادة */
+    private suspend fun schoolSearch(q: SchoolQuery): List<Book> {
+        val parts = ArrayList<String>()
+        q.subject?.let { parts += "title:(${it.search})" }
+        if (q.stage > 0) parts += "title:(${q.stageName} OR ال${q.stageName})"
+        if (q.year > 0) parts += "title:(${q.yearName} OR ${q.yearName.removePrefix("ال")} OR ${q.year})"
+        parts += "mediatype:texts AND -access-restricted-item:true"
+        val stageKey = when (q.stage) { 1 -> "ابتداي"; 2 -> "متوسط"; 3 -> "ثانوي"; else -> "" }
+        val yearKey = norm(q.yearName.removePrefix("ال"))
+        return parseArchive(getJson(archiveUrl(parts.joinToString(" AND "))))
+            .filter { b ->
+                val n = norm(b.title)
+                val words = n.split(" ")
+                (stageKey.isEmpty() || n.contains(stageKey)) &&
+                    (q.year == 0 || n.contains(yearKey) || q.year.toString() in words) &&
+                    (q.subject == null || q.subject.keys.any { n.contains(it) }) &&
+                    foreign.none { it in n }
+            }
+            .sortedByDescending { norm(it.title).contains("جزاير") }
+    }
+
+    suspend fun school(q: SchoolQuery): List<Book> {
+        val out = ArrayList<Book>()
+        var err: Exception? = null
+        if (q.stage == 1) {
+            for ((year, id) in schoolSets) {
+                if (q.year != 0 && q.year != year) continue
+                try {
+                    out += schoolSet(year, id, q)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) { err = e }
+            }
+        }
+        try {
+            out += schoolSearch(q)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) { err = e }
+        if (out.isEmpty()) err?.let { throw it }
+        return out.distinctBy { it.key }
     }
 
     // ---------- كتب جوجل المجانية ----------

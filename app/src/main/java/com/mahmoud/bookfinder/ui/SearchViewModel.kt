@@ -85,10 +85,16 @@ class SearchViewModel : ViewModel() {
         loading = true
         status = Status("جارٍ البحث...")
 
-        val picked = Source.available.filter { it in sources }
+        // نفهم الطلب أولاً: هل هو كتاب مدرسي؟ وأي طور وسنة ومادة؟
+        val school = com.mahmoud.bookfinder.data.QueryParser.school(q)
+        val base = school?.canonical ?: com.mahmoud.bookfinder.data.QueryParser.clean(q)
+        val understood = school?.let { "فهمت: ${it.summary}" }
+        if (understood != null) status = Status("$understood — جارٍ البحث...")
+        val chosen = Source.available.filter { it in sources }
+        val picked = if (school != null) listOf(Source.SCHOOL) + chosen else chosen
         val l = lang
         job = viewModelScope.launch {
-            var attempt = q
+            var attempt = base
             var finalResults = LinkedHashMap<Source, Result<List<Book>>>()
             for (round in 0..1) {
                 val results = LinkedHashMap<Source, Result<List<Book>>>()
@@ -97,7 +103,7 @@ class SearchViewModel : ViewModel() {
                     picked.forEach { s ->
                         launch {
                             val r = try {
-                                Result.success(BookRepo.search(s, attempt, l, au))
+                                Result.success(BookRepo.search(s, if (s == Source.SCHOOL) q else attempt, l, au))
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -112,7 +118,7 @@ class SearchViewModel : ViewModel() {
                     }
                 }
                 if (results.values.any { (it.getOrNull()?.size ?: 0) > 0 }) break
-                val v = BookRepo.variant(q)
+                val v = BookRepo.variant(base)
                 if (round == 0 && v != null && v != attempt) {
                     status = Status("لا نتائج. أجرّب صيغة أخرى للكلمات...")
                     attempt = v
@@ -145,12 +151,13 @@ class SearchViewModel : ViewModel() {
             }
             val diag = ""
             val mandatory = picked.count { !it.optional }
-            status = when {
+            val answer = when {
                 total == 0 && mandatory > 0 && mandatoryFailed == mandatory ->
                     Status("تعذر الاتصال بالمصادر ($firstErr). تحقق من الإنترنت ثم أعد المحاولة.", true)
                 total == 0 -> Status("لا توجد نتيجة مطابقة تماماً لـ «$q». جرّب اسم المؤلف أو كلمات أقل." + (if (failed.isNotEmpty()) " (تعذر الاتصال بـ ${failed.joinToString("، ")})" else "") + diag)
                 else -> Status("$total نتيجة" + (if (failed.isNotEmpty()) " — تعذر الاتصال بـ ${failed.joinToString("، ")}" else "") + diag)
             }
+            status = if (understood != null) Status("$understood — ${answer.text}", answer.error) else answer
         }
     }
 

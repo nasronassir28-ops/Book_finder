@@ -1,6 +1,8 @@
 package com.mahmoud.bookfinder.data
 
 enum class Source(val label: String, val optional: Boolean = false) {
+    /** لا يظهر ضمن خيارات المصادر؛ يُفعّل تلقائياً عند طلب كتاب مدرسي */
+    SCHOOL("الكتب المدرسية", optional = true),
     ARCHIVE("أرشيف الإنترنت"),
     GUTENBERG("مشروع غوتنبرغ"),
     GOOGLE("كتب جوجل المجانية"),
@@ -12,7 +14,7 @@ enum class Source(val label: String, val optional: Boolean = false) {
     companion object {
         /** نسخة Google Play: مصادر قانونية فقط. النسخة الكاملة: كل المصادر */
         val available: List<Source> =
-            if (com.mahmoud.bookfinder.BuildConfig.FULL) entries.toList()
+            if (com.mahmoud.bookfinder.BuildConfig.FULL) entries.filter { it != SCHOOL }
             else listOf(ARCHIVE, GUTENBERG, GOOGLE, OAPEN)
     }
 }
